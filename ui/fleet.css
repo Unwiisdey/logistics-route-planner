@@ -1007,3 +1007,5 @@
 #map.raining::after {content:"";position:absolute;inset:0;pointer-events:none;border-radius:12px;background:repeating-linear-gradient(110deg,transparent 0 35px,rgba(81,139,187,.16) 36px 37px,transparent 38px 65px);}
 .cancel-order {display:block;margin-top:5px;font-size:12px;color:#a13c42;}
 @media(prefers-reduced-motion:no-preference){#map.raining::after {animation:rain-flow 1s linear infinite;}@keyframes rain-flow{from{background-position:0 0;}to{background-position:-65px 120px;}}}
+
+.customer-entry {align-self:center;color:#0b736c;padding:8px 10px;border:1px solid #9ec7c0;border-radius:7px;text-decoration:none;}

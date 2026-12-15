@@ -7,7 +7,8 @@
     "check:hubs": "node verify_hubs.cjs",
     "check:editor": "node verify_editor.cjs",
     "check:structures": "node verify_structures.cjs",
-    "check:incidents": "node verify_incidents.cjs"
+    "check:incidents": "node verify_incidents.cjs",
+    "check:customer": "node verify_customer.cjs"
   },
   "devDependencies": {
     "playwright": "1.62.1"

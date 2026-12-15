@@ -156,3 +156,13 @@ FleetSimulation::apply_traffic 的参数是绝对背景耗时，内部叠加活�
 Simulation/FleetSimulation::cancel_order(id,reason) 返回 bool，仅取消尚未取货的已接受订单。DeliveryRecord 增加 cancelled_at，不删除历史数组或重排索引，归属与 ID 仍保留。当前道路/服务锁定后，按原剩余任务顺序用耗时 Dijkstra 重新连接，允许已有窗口风险，取消失败不改变任务/载荷。
 
 HTTP 新增 incident_start（kind/duration，可选 road_id/multiplier）、incident_end（id）、cancel_order（id）。state.incidents 返回事件记录，orders[].cancelled 为取消时刻或 null。取消响应 cancellation 含 accepted/reason。车辆 total_orders 排除已取消记录。手动 traffic 的默认 1.8 倍作用于背景耗时。普通 HTTP 请求上限与来源检查不变。
+
+## 客户端接口
+
+GET /api/customer/state 或 client_state 返回当前 run_id/time、运行节点/道路、source=customer 的订单及其在途分配车辆简要位置。车辆仅有 id/x/y/status/from_id/to_id/node_id，不返回任务列表。订单完成/取消后不再返回其车辆的后续任务位置。此为本地模拟角色的数据视图，无账号认证或真实租户隔离。
+
+client_insert 接收 order，字段为 pickup_node_id（兼容 warehouse）、destination、quantity、priority、deadline_after。deadline_after 为正且不超过 1440 分钟，窗口起点为核心收到请求的当前模拟时间，终点为起点加期限。编号自动生成 CLIENTn，不接受指定 id。返回既有 insertion 结果，失败保留 customer 来源的拒单记录。client_cancel(id) 仅允许本轮客户端已接订单，再复用核心未取货取消规则。
+
+新增 accepted orders[].source/submitted_at/estimated_service，source 为 customer/dispatch，客户提交时间由核心记录。Simulation::estimated_service(id) 查询当前有效计划中的预计服务开始时刻，优先待激活路径，对等待/卸货锁定服务使用实际阶段时刻，已完成或取消返回 null。未知 ID 与内部 order_index 查询一样抛出异常。
+
+run_id 每次成功重新开始递增，失败检查不递增，来源表随新一轮清除。当前客户 ID 仅在本轮唯一。客户端及调度端自动轮询为只读查询，不改变时钟。原命令普通请求上限 8192 字节，本次同时修正事件/取消命令原先误列入大请求白名单的问题，只有网络校验/应用及 inspect 允许 512 KiB。

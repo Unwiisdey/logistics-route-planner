@@ -35,6 +35,11 @@
     return entries.map(line => `${line.startsWith('V01:') ? 'V01：' : line.startsWith('V02:') ? 'V02：' : ''}${translate(line)}`).join('；');
   }
   const state = {data:null,busy:false,playing:false,timer:null,focus:'all',road:'',weights:'none',filter:'all',lastChange:null,expanded:new Set(),timesDirty:false};
+  let generation=0,polling=false;
+  function adopt(result){
+    if(state.data&&state.data.run_id!==result.run_id)state.lastChange=null;
+    state.data=result;render();
+  }
   function notify(text, error=false) { $('notice').textContent=text; $('notice').classList.toggle('error',error); }
   function controls() {
     for (const id of ['play','step','reset','jam']) $(id).disabled=state.busy || !state.data;
@@ -47,13 +52,14 @@
   function stop() { state.playing=false; clearTimeout(state.timer); state.timer=null; controls(); }
   async function command(cmd, extra={}) {
     if (state.busy) return null;
+    generation++;
     state.busy=true; controls();
     try {
       const response=await fetch('/api/command',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({cmd,...extra})});
       const result=await response.json();
       if (!response.ok || !result.ok) throw new Error(result.error || '请求失败');
       if(['incident_start','incident_end'].includes(cmd)||cmd==='cancel_order'&&result.cancellation?.accepted)state.lastChange=null;
-      state.data=result; render(); return result;
+      adopt(result); return result;
     } catch(error) {
       stop();
       const message=cmd==='configure'?`设置未应用：${translate(error.message)}。请检查容量、起始时间与初始订单窗口。`:error.message;
@@ -158,7 +164,7 @@
       else if(o.service!==null){status=o.late_minutes>0?'超时卸货':'卸货中';cls=o.late_minutes>0?'late':'';}
       else if(o.arrival!==null){status='等待窗口';}
       else if(o.pickup!==null){status='已装车';}
-      return `<tr data-order="${esc(o.id)}"><td>${esc(o.id)}<small>${esc(o.warehouse)} → ${esc(o.destination)}${o.priority==='urgent'?' · 紧急':''}</small></td><td>${o.vehicle_id?`<span class="owner ${o.vehicle_id}">${o.vehicle_id}</span>`:'<span class="muted">未分配</span>'}</td><td>${o.quantity} kg</td><td>${o.window?`${hm(o.window.earliest)}—${hm(o.window.latest)}`:'不限'}</td><td><span class="order-status ${cls}" ${!o.accepted?`title="${esc(failureLines(o.reason))}"`:''}>${status}</span>${!o.accepted?`<small>${esc(translate(o.reason))}</small>`:''}</td><td>${o.penalty||0} 分${o.late_minutes>0?`<small>迟到 ${o.late_minutes.toFixed(2)} 分</small>`:''}</td></tr>`;
+      return `<tr data-order="${esc(o.id)}"><td>${esc(o.id)}<small>${o.source==='customer'?'客户下单 · ':''}${esc(o.warehouse)} → ${esc(o.destination)}${o.priority==='urgent'?' · 紧急':''}</small></td><td>${o.vehicle_id?`<span class="owner ${o.vehicle_id}">${o.vehicle_id}</span>`:'<span class="muted">未分配</span>'}</td><td>${o.quantity} kg</td><td>${o.window?`${hm(o.window.earliest)}—${hm(o.window.latest)}`:'不限'}</td><td><span class="order-status ${cls}" ${!o.accepted?`title="${esc(failureLines(o.reason))}"`:''}>${status}</span>${!o.accepted?`<small>${esc(translate(o.reason))}</small>`:''}</td><td>${o.penalty||0} 分${o.late_minutes>0?`<small>迟到 ${o.late_minutes.toFixed(2)} 分</small>`:''}</td></tr>`;
     }).join('');
   }
   function renderEvents(data) {
@@ -175,7 +181,7 @@
   }
   function renderReplan(data) {
     const recent=data.vehicles.filter(v=>v.replan).sort((a,b)=>b.replan.time-a.replan.time)[0];
-    const insert=data.latest_insertion||state.lastChange;
+    const insert=data.latest_insertion;
     if(insert && (!recent||insert.time>=recent.replan.time)){
       $('replan-detail').innerHTML=`<div class="replan-kind">${esc(insert.vehicle)} · 插入 ${esc(insert.id)}</div><p class="muted">${clock(insert.time)} · 已有订单归属不变</p><div class="compare-route"><strong>插入前</strong>${esc(insert.before.join(' → '))}</div><div class="compare-route after"><strong>插入后 · 完成当前道路 / 服务后衔接</strong>${esc(insert.after.join(' → '))}</div>`;
     } else if(recent) {
@@ -267,5 +273,17 @@
   }
   $('nav-dispatch').onclick=()=>showPage('dispatch');
   window.fleetUI={stop,command,showPage};
+  async function sync(){
+    if(document.hidden||$('dispatch-view').hidden||state.busy||state.playing||polling||!state.data)return;
+    polling=true;const version=generation;
+    try{
+      const r=await fetch('/api/state');const d=await r.json();
+      if(!r.ok||!d.ok)throw Error('同步失败');
+      if(!state.busy&&version===generation)adopt(d);
+    }catch(error){$('connection').textContent='同步中断，正在重连';}
+    finally{polling=false;}
+  }
+  setInterval(sync,1000);
+  window.addEventListener('focus',sync);
   init();
 })();

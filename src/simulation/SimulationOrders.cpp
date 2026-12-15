@@ -114,6 +114,18 @@ std::vector<OrderAction> Simulation::remaining_actions() const {
     }
     return result;
 }
+std::optional<Minutes> Simulation::estimated_service(const OrderId& id) const {
+    const auto index = order_index(id);
+    const auto& record = deliveries_[index];
+    if (record.cancelled_at || record.delivered_at) { return std::nullopt; }
+    if (record.service_start) { return record.service_start; }
+    if (active_delivery_ && *active_delivery_ == index) { return phase_end_; }
+    const auto* forecast = pending_route_ ? &*pending_route_ : forecast_ ? &*forecast_ : nullptr;
+    if (forecast) for (const auto& stop : forecast->stops) {
+        if (stop.action.order_id == id && stop.action.kind == OrderActionKind::Delivery) { return stop.service_start; }
+    }
+    return std::nullopt;
+}
 InsertionResult Simulation::plan_insertion(const Order& order, ShortestPathCache* cache) const {
     InsertionResult result;
     const auto ctx = order_context();

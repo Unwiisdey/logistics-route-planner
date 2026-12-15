@@ -79,9 +79,9 @@ class Handler(SimpleHTTPRequestHandler):
     def do_GET(self):
         if not self.allowed():
             return
-        if urlsplit(self.path).path == "/api/state":
+        if urlsplit(self.path).path in {"/api/state", "/api/customer/state"}:
             try:
-                self.reply(self.bridge.command({"cmd": "state"}))
+                self.reply(self.bridge.command({"cmd": "client_state" if urlsplit(self.path).path == "/api/customer/state" else "state"}))
             except Exception as error:
                 self.reply({"ok": False, "error": str(error)}, 500)
         else:
@@ -106,9 +106,9 @@ class Handler(SimpleHTTPRequestHandler):
             if not 0 < size <= 524288:
                 raise ValueError("Invalid request length")
             body = json.loads(self.rfile.read(size))
-            if not isinstance(body, dict) or body.get("cmd") not in {"state", "reset", "advance", "insert", "traffic", "configure", "network", "network_check", "network_apply", "inspect", "incident_start", "incident_end", "cancel_order"}:
+            if not isinstance(body, dict) or body.get("cmd") not in {"state", "reset", "advance", "insert", "traffic", "configure", "network", "network_check", "network_apply", "inspect", "incident_start", "incident_end", "cancel_order", "client_state", "client_insert", "client_cancel"}:
                 raise ValueError("Unsupported command")
-            if size > 8192 and body["cmd"] not in {"network_check", "network_apply", "inspect", "incident_start", "incident_end", "cancel_order"}:
+            if size > 8192 and body["cmd"] not in {"network_check", "network_apply", "inspect"}:
                 raise ValueError("Request too large")
             self.reply(self.bridge.command(body))
         except (ValueError, TypeError) as error:

@@ -91,6 +91,18 @@ class UIHTTPTests(unittest.TestCase):
         rejected=self.post({"cmd":"cancel_order","id":"O01"})
         self.assertFalse(rejected["cancellation"]["accepted"])
 
+    def test_customer_page_and_shared_state(self):
+        with urlopen(self.url+"/customer.html",timeout=5) as response:
+            self.assertIn('id="customer-form"',response.read().decode('utf-8'))
+        inserted=self.post({"cmd":"client_insert","order":{"pickup_node_id":"T02","destination":"D18","quantity":5,"priority":"urgent","deadline_after":60}})
+        oid=inserted["insertion"]["id"]
+        self.assertTrue(inserted["insertion"]["accepted"])
+        with urlopen(self.url+"/api/customer/state",timeout=5) as response:
+            state=json.load(response)
+        self.assertEqual([o["id"] for o in state["orders"]],[oid])
+        self.assertIn(oid,[o["id"] for o in self.post({"cmd":"state"})["orders"]])
+        self.assertTrue(self.post({"cmd":"client_cancel","id":oid})["cancellation"]["accepted"])
+
     def test_network_payload_and_failed_apply(self):
         original=self.post({"cmd":"network"})["network"]
         self.assertGreater(len(json.dumps(original)),8192)

@@ -1,0 +1,65 @@
+const {chromium}=require(process.env.DEMO_PLAYWRIGHT||'playwright');
+const assert=require('node:assert/strict'),path=require('node:path');
+(async()=>{
+ const browser=await chromium.launch({channel:process.platform==='win32'?'msedge':undefined,headless:true});
+ const dispatch=await browser.newPage({viewport:{width:1440,height:1100}}),customer=await browser.newPage({viewport:{width:1440,height:1100}});
+ const errors=[];for(const p of [dispatch,customer])p.on('pageerror',e=>errors.push(e.message));
+ const call=async(cmd,extra={})=>await(await dispatch.request.post('http://127.0.0.1:8765/api/command',{data:{cmd,...extra}})).json();
+ const settings=(await call('state')).settings;
+ try{
+  await call('configure',{settings:{traffic_enabled:false,start_time:480,capacity_v01:40,capacity_v02:40,strategy:'distance'}});
+  await dispatch.goto('http://127.0.0.1:8765/');
+  await customer.goto('http://127.0.0.1:8765/customer.html');
+  await customer.bringToFront();
+  await customer.waitForFunction(()=>document.getElementById('customer-connection').textContent.includes('已连接'));
+  assert.equal(await customer.locator('[data-id]').count(),0);
+  const form=customer.locator('#customer-form');
+  await form.locator('[name=pickup_node_id]').selectOption('T02');
+  await form.locator('[name=destination]').selectOption('D18');
+  await form.locator('[name=priority]').selectOption('urgent');
+  await form.getByRole('button',{name:'提交配送订单'}).click();
+  await customer.waitForFunction(()=>document.querySelectorAll('[data-id]').length===1);
+  let id=(await(await customer.request.get('http://127.0.0.1:8765/api/customer/state')).json()).orders[0].id;
+  await dispatch.bringToFront();
+  await dispatch.locator('[data-order='+id+']').waitFor();
+  assert((await dispatch.locator('[data-order='+id+']').innerText()).includes('客户下单'));
+  await customer.bringToFront();
+  await customer.locator('#customer-cancel').click();
+  await customer.waitForFunction(()=>document.getElementById('customer-summary').textContent.includes('已取消'));
+  await dispatch.bringToFront();
+  await dispatch.waitForFunction(id=>document.querySelector('[data-order="'+id+'"]').textContent.includes('已取消'),id);
+  await customer.bringToFront();
+  await form.getByRole('button',{name:'提交配送订单'}).click();
+  await customer.waitForFunction(()=>document.querySelectorAll('[data-id]').length===2);
+  let state=await(await customer.request.get('http://127.0.0.1:8765/api/customer/state')).json();
+  const active=state.orders.find(o=>o.accepted&&o.cancelled==null);
+  id=active.id;
+  assert(active.estimated_service!=null);
+  const oldPos=await customer.locator('[data-customer-car]').getAttribute('data-customer-car');
+  assert(oldPos);
+  await call('advance',{minutes:1});
+  await customer.waitForFunction(()=>document.getElementById('customer-clock').textContent==='08:01:00');
+  await call('advance',{minutes:10});
+  await customer.waitForFunction(()=>document.getElementById('customer-summary').textContent.includes('配送途中'));
+  assert(await customer.locator('#customer-cancel').isHidden());
+  assert((await customer.locator('#customer-timeline').innerText()).includes('已在 T02 取货'));
+  assert(!(await call('client_cancel',{id})).cancellation.accepted);
+  await customer.screenshot({path:path.join(__dirname,'../docs/maps/customer.png'),fullPage:true});
+  await call('advance',{minutes:4});
+  await customer.waitForFunction(()=>document.getElementById('customer-summary').textContent.includes('已送达'));
+  assert.equal(await customer.locator('[data-customer-car]').count(),0);
+  await form.locator('[name=quantity]').fill('2000');
+  await form.getByRole('button',{name:'提交配送订单'}).click();
+  await customer.waitForFunction(()=>document.getElementById('customer-summary').textContent.includes('未接单'));
+  assert((await customer.locator('#customer-timeline').innerText()).includes('无法接单'));
+  for(const width of [1440,1024,390,320]){
+   await customer.setViewportSize({width,height:1100});
+   assert(await customer.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'overflow '+width);
+  }
+  await call('reset');
+  await customer.waitForFunction(()=>document.getElementById('customer-count').textContent==='0 单');
+  assert(await customer.locator('#customer-detail').isHidden());
+  assert.deepEqual(errors,[]);
+  console.log('PASS: two-page auto-sync, customer submit/cancel, source label, actual pickup/delivery, vehicle map, rejection, reset, responsive layout');
+ }finally{await call('configure',{settings});await browser.close();}
+})().catch(e=>{console.error(e);process.exit(1)});

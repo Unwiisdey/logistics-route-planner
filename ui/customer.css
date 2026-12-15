@@ -1,0 +1,44 @@
+:root{font:14px/1.6 "Microsoft YaHei",system-ui,sans-serif;color:#243b52;background:#f3f6fa;}
+*{box-sizing:border-box;}body{margin:0;}button,input,select{font:inherit;}button,a,select{cursor:pointer;}
+header{background:#19364e;color:#f4f9fd;padding:22px max(24px,calc((100vw - 1360px)/2));display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;}
+header h1{font-size:23px;margin:2px 0;}header small{font-size:10px;letter-spacing:2px;color:#acd0e6;}
+.header-right{display:flex;align-items:center;gap:18px;flex-wrap:wrap;font-size:12px;}
+header a{color:#f1f8ff;text-decoration:none;border:1px solid #6e90a9;border-radius:7px;padding:7px 12px;}
+main{max-width:1400px;margin:auto;padding:26px;}
+h2{font-size:18px;margin:0;}h3{font-size:15px;margin:0;}p{margin:5px 0;}
+.intro{display:flex;justify-content:space-between;align-items:center;gap:15px;flex-wrap:wrap;margin-bottom:20px;}
+.intro p,.hint{color:#617b91;font-size:12px;}#customer-clock{font-size:22px;margin-left:10px;font-variant-numeric:tabular-nums;}
+.notice{background:#eaf5f0;color:#176c61;border:1px solid #cde5dd;border-radius:8px;padding:10px 14px;margin-bottom:18px;}
+.notice.error{background:#fff0ef;color:#9f3c3c;border-color:#efd1cc;}
+.customer-layout{display:grid;grid-template-columns:minmax(280px,360px) minmax(0,1fr);gap:20px;align-items:start;}
+.left-column{display:grid;gap:20px;min-width:0;}
+.panel{background:white;border:1px solid #dce6ee;border-radius:13px;padding:22px;min-width:0;}
+.section-title{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:18px;}
+.section-title>span{font-size:12px;color:#58748d;}
+form{display:grid;gap:14px;}label{display:grid;gap:5px;font-size:13px;}
+input,select{min-width:0;width:100%;border:1px solid #cfdeea;border-radius:7px;background:white;color:#243b52;padding:10px;}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:12px;}
+button{border:1px solid #ccdce8;border-radius:7px;background:white;color:#28506c;padding:9px 12px;}
+button:disabled{opacity:.55;cursor:default;}.primary{background:#137c73;color:white;border-color:#137c73;width:100%;}
+.cancel{color:#a13f43;border-color:#e2babd;margin:15px 0 5px;}
+#customer-result{font-size:13px;color:#16695c;}
+.customer-order{display:grid;gap:4px;text-align:left;width:100%;padding:12px;margin:7px 0;background:#f8fafc;}
+.customer-order[aria-pressed=true]{background:#eaf5f1;border-color:#6aa89d;}
+.customer-order strong{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:13px;}
+.customer-order small{color:#60788f;}.customer-order span{color:#0c786b;}
+.empty-state{padding:70px 16px;text-align:center;color:#7890a4;}
+.order-summary{background:#f0f7fb;border-radius:9px;padding:16px;margin-bottom:16px;}
+.order-summary h3{font-size:19px;color:#155d72;}.order-summary strong{color:#c07a26;}
+.order-summary .summary-row{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:10px;}
+#customer-map{background:#f5f8fb;border-radius:10px;overflow:hidden;}
+#customer-map svg{display:block;width:100%;aspect-ratio:8/5;}
+.location-note{padding:12px 0 18px;color:#3f6785;}
+.timeline{list-style:none;margin:0 0 0 7px;padding:0;border-left:2px solid #d9e6ed;}
+.timeline li{position:relative;padding:0 0 22px 22px;}.timeline li::before{content:"";position:absolute;left:-6px;top:5px;width:10px;height:10px;background:#18877a;border-radius:50%;}
+.timeline li.pending{color:#8b9daa;}.timeline li.pending::before{background:#cbd8e1;}
+.timeline time{font-size:12px;color:#698499;margin-right:14px;}
+footer{font-size:12px;color:#668198;padding:25px 0;}
+[hidden]{display:none!important;}
+@media(max-width:850px){.customer-layout{grid-template-columns:1fr;}.left-column{grid-template-columns:1fr 1fr;align-items:start;}}
+@media(max-width:600px){main{padding:14px;}header{padding:18px;}.left-column{grid-template-columns:1fr;}.panel{padding:16px;}.pair{grid-template-columns:1fr 1fr;}.intro h2{font-size:17px;}.section-title{margin-bottom:13px;}}
+@media(max-width:600px){#customer-map svg>text{font-size:34px;}#customer-map svg>text:first-child{display:none;}#customer-map [data-customer-car] text:first-of-type{font-size:34px;}#customer-map [data-customer-car] text:last-child{display:none;}}

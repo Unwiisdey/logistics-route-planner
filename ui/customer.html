@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>客户配送服务 · 双车物流系统</title><link rel="stylesheet" href="customer.css"></head>
+<body><header><div><small>LOGISTICS / CUSTOMER</small><h1>客户配送服务</h1></div><div class="header-right"><span id="customer-connection" role="status">正在连接</span><a href="/" target="_blank" rel="noopener">打开调度台 ↗</a></div></header>
+<main>
+  <div class="intro"><div><h2>寄一份货，追踪它的旅程</h2><p>本机模拟客户 · 本轮订单 · 约每秒自动同步</p></div><div>当前模拟时间 <strong id="customer-clock">—</strong></div></div>
+  <div id="customer-notice" class="notice" role="status" aria-live="polite">正在读取配送地点…</div>
+  <div class="customer-layout">
+    <aside class="left-column">
+      <section class="panel"><div class="section-title"><h2>预约配送</h2><span>编号由系统生成</span></div>
+        <form id="customer-form"><label>从哪里取货<select name="pickup_node_id" required></select></label><label>送到哪里<select name="destination" required></select></label>
+          <div class="pair"><label>货物重量 / kg<input name="quantity" type="number" min="0.01" step="0.01" value="5" required></label><label>配送要求<select name="priority"><option value="normal">普通配送</option><option value="urgent">加急配送</option></select></label></div>
+          <label>希望多少模拟分钟内送达<input name="deadline_after" type="number" min="1" max="1440" step="1" value="60" required></label>
+          <p class="hint">从服务器收到订单的模拟时刻计算期限。只有取货、载重和全部订单时间窗口均可满足时才接单。</p>
+          <button type="submit" class="primary" disabled>提交配送订单</button><div id="customer-result" role="status" aria-live="polite"></div>
+        </form>
+      </section>
+      <section class="panel"><div class="section-title"><h2>我的本轮订单</h2><span id="customer-count">0 单</span></div><div id="customer-orders"><p class="hint">尚无订单。</p></div></section>
+    </aside>
+    <section class="panel tracking-panel"><div class="section-title"><h2>物流详情</h2><button id="customer-refresh">立即刷新</button></div>
+      <div id="customer-empty" class="empty-state">提交订单后，在这里查看配送状态、车辆位置和物流进度。</div>
+      <div id="customer-detail" hidden>
+        <div id="customer-summary" class="order-summary"></div>
+        <div id="customer-map" aria-label="订单端点和配送车辆位置"></div><p class="hint">地图显示模拟位置。模拟时间由调度台推进，刷新页面不会让车辆自行移动。</p>
+        <div id="customer-location" class="location-note"></div>
+        <div class="section-title"><h3>物流时间线</h3><span id="customer-eta"></span></div><ol id="customer-timeline" class="timeline"></ol>
+        <button id="customer-cancel" class="cancel" hidden>取消未取货订单</button><p id="customer-cancel-note" class="hint"></p>
+      </div>
+    </section>
+  </div>
+  <footer>本地课程演示，共享一位模拟客户的本轮订单，不包含账号登录。重新开始仿真会清除本轮订单。</footer>
+</main><script src="customer.js"></script></body></html>

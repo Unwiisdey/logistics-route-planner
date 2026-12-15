@@ -23,6 +23,8 @@ class FleetSession {
     std::vector<json> rejected_;
     std::set<std::string> requested_;
     std::size_t generated_{0};
+    std::uint64_t run_id_{0};
+    std::map<OrderId, Minutes> customer_orders_;
     json settings_ = {{"capacity_v01", 40}, {"capacity_v02", 40}, {"start_time", 480},
         {"traffic_interval_seconds", 30}, {"traffic_fraction_percent", 10},
         {"traffic_enabled", true}, {"seed", 42}, {"strategy", "distance"}};
@@ -65,7 +67,8 @@ public:
         if (!commit) { return; }
         if (replacement) { initial_graph_ = *replacement; }
         fleet_ = std::move(candidate); settings_ = std::move(settings);
-        latest_insertion_ = nullptr; rejected_.clear(); requested_.clear(); generated_ = 0;
+        ++run_id_;
+        latest_insertion_ = nullptr; rejected_.clear(); requested_.clear(); generated_ = 0; customer_orders_.clear();
         for (const auto& order : initial_orders_) { requested_.insert(order.id()); }
     }
     json network() const {
@@ -159,7 +162,10 @@ public:
                 orders.push_back({{"id", d.order_id}, {"vehicle_id", spec.id}, {"destination", d.node_id}, {"warehouse", d.pickup_node_id}, {"pickup_node_id", d.pickup_node_id},
                     {"quantity", d.quantity}, {"priority", d.priority == OrderPriority::Urgent ? "urgent" : "normal"}, {"accepted", true},
                     {"window", window}, {"completed", nullable(d.delivered_at)}, {"pickup", nullable(d.picked_up_at)},
-                    {"arrival", nullable(d.arrival)}, {"service", nullable(d.service_start)}, {"late_minutes", d.late_minutes}, {"penalty", d.penalty_points}, {"cancelled", nullable(d.cancelled_at)}});
+                    {"arrival", nullable(d.arrival)}, {"service", nullable(d.service_start)}, {"late_minutes", d.late_minutes}, {"penalty", d.penalty_points}, {"cancelled", nullable(d.cancelled_at)},
+                    {"source", customer_orders_.count(d.order_id) ? "customer" : "dispatch"},
+                    {"submitted_at", customer_orders_.count(d.order_id) ? json(customer_orders_.at(d.order_id)) : json(nullptr)},
+                    {"estimated_service", nullable(sim.estimated_service(d.order_id))}});
             }
             for (const auto& e : sim.events()) {
                 if (e.kind == "arrive") { traversals.push_back(e.detail); }
@@ -211,7 +217,7 @@ public:
                 pickup_points.push_back({{"node_id", id}, {"waiting_orders", fleet_->waiting_pickups(id)}});
             }
         }
-        return {{"ok", true}, {"incidents", incidents}, {"settings", settings_}, {"time", fleet_->clock().now()}, {"finished", fleet_->finished()}, {"nodes", nodes}, {"edges", edges},
+        return {{"ok", true}, {"run_id", run_id_}, {"incidents", incidents}, {"settings", settings_}, {"time", fleet_->clock().now()}, {"finished", fleet_->finished()}, {"nodes", nodes}, {"edges", edges},
             {"vehicles", vehicles}, {"orders", orders}, {"events", events}, {"traffic_version", reference.size()},
             {"app", "logistics-route-planner"}, {"ui_version", 2}, {"demo", false}, {"engine", "C++17 FleetSimulation"},
             {"latest_insertion", latest_insertion_}, {"pickup_points", pickup_points},
@@ -219,6 +225,23 @@ public:
     }
     json command(const json& input) {
         const auto cmd = input.at("cmd").get<std::string>(); json insertion = nullptr;
+        if (cmd == "client_state") {
+            auto full = state();
+            json orders = json::array(), vehicles = json::array();
+            std::set<std::string> assigned;
+            for (const auto& o : full.at("orders")) {
+                if (o.value("source", "") == "customer") {
+                    orders.push_back(o);
+                    if (!o.at("vehicle_id").is_null() && o.at("completed").is_null() && o.at("cancelled").is_null()) { assigned.insert(o.at("vehicle_id").get<std::string>()); }
+                }
+            }
+            for (const auto& v : full.at("vehicles")) if (assigned.count(v.at("id").get<std::string>())) {
+                vehicles.push_back({{"id", v.at("id")}, {"x", v.at("x")}, {"y", v.at("y")}, {"status", v.at("status")},
+                    {"from_id", v.at("from_id")}, {"to_id", v.at("to_id")}, {"node_id", v.at("node_id")}});
+            }
+            return {{"ok", true}, {"run_id", run_id_}, {"time", full.at("time")}, {"nodes", full.at("nodes")}, {"edges", full.at("edges")},
+                {"orders", orders}, {"vehicles", vehicles}, {"mode", "local-demo"}};
+        }
         if (cmd == "reset") { reset(); }
         else if (cmd == "inspect") {
             const auto metric = input.value("metric", std::string("distance"));
@@ -259,9 +282,12 @@ public:
         } else if (cmd == "incident_end") {
             fleet_->end_incident(input.at("id").get<std::string>());
             latest_insertion_ = nullptr;
-        } else if (cmd == "cancel_order") {
+        } else if (cmd == "cancel_order" || cmd == "client_cancel") {
             std::string reason;
-            const auto accepted = fleet_->cancel_order(input.at("id").get<std::string>(), reason);
+            const auto id = input.at("id").get<std::string>();
+            const auto allowed = cmd != "client_cancel" || customer_orders_.count(id);
+            const auto accepted = allowed && fleet_->cancel_order(id, reason);
+            if (!allowed) { reason = "not a customer order"; }
             auto output = state(); output["cancellation"] = {{"accepted", accepted}, {"reason", reason}};
             if (accepted) { latest_insertion_ = nullptr; output["latest_insertion"] = nullptr; }
             return output;
@@ -280,16 +306,23 @@ public:
             if (!edge) { throw std::invalid_argument("unknown road"); }
             const auto duration = input.contains("minutes") ? input.at("minutes").get<double>() : fleet_->background_traffic(road).time * 1.8;
             fleet_->apply_traffic({{road, duration, TrafficStatus::Congested}});
-        } else if (cmd == "insert") {
+        } else if (cmd == "insert" || cmd == "client_insert") {
             const auto& o = input.at("order");
             auto id = o.value("id", std::string{});
-            if (id.empty()) { do { id = "MANUAL" + std::to_string(++generated_); } while (requested_.count(id)); }
+            if (cmd == "client_insert" && !id.empty()) { throw std::invalid_argument("customer order ID is generated automatically"); }
+            if (id.empty()) { do { id = (cmd == "client_insert" ? "CLIENT" : "MANUAL") + std::to_string(++generated_); } while (requested_.count(id)); }
             if (id.size() > 40) { throw std::invalid_argument("order ID too long"); }
             const auto quantity = o.at("quantity").get<double>();
             if (!std::isfinite(quantity) || quantity <= 0) { throw std::invalid_argument("quantity must be positive"); }
             const auto priority = o.value("priority", "urgent");
             if (priority != "urgent" && priority != "normal") { throw std::invalid_argument("invalid priority"); }
-            const TimeWindow window{o.at("earliest").get<double>(), o.at("latest").get<double>()};
+            const auto now = fleet_->clock().now();
+            const auto deadline = cmd == "client_insert" ? o.at("deadline_after").get<double>() : 0;
+            if (cmd == "client_insert" && (!std::isfinite(deadline) || deadline <= 0 || deadline > 1440 || now + deadline <= now)) {
+                throw std::invalid_argument("delivery deadline must be in (0,1440] minutes");
+            }
+            const TimeWindow window = cmd == "client_insert" ? TimeWindow{now, now + deadline}
+                : TimeWindow{o.at("earliest").get<double>(), o.at("latest").get<double>()};
             if (o.contains("pickup_node_id") && o.contains("warehouse")) { throw std::invalid_argument("ambiguous pickup source"); }
             const Order order(id, o.at(o.contains("pickup_node_id") ? "pickup_node_id" : "warehouse").get<std::string>(), o.at("destination").get<std::string>(), quantity, window,
                 priority == "urgent" ? OrderPriority::Urgent : OrderPriority::Normal, fleet_->clock().now());
@@ -297,12 +330,14 @@ public:
             for (const auto& spec : fleet_->vehicle_specs()) { before.emplace(spec.id, fleet_->vehicle(spec.id).snapshot().future_nodes); }
             const auto result = fleet_->insert_order(order); requested_.insert(id);
             if (result.accepted) {
+                if (cmd == "client_insert") { customer_orders_.emplace(id, fleet_->clock().now()); }
                 latest_insertion_ = {{"time", fleet_->clock().now()}, {"id", id}, {"vehicle", *result.vehicle_id},
                     {"before", before.at(*result.vehicle_id)}, {"after", result.path}};
             } else {
                 rejected_.push_back({{"id", id}, {"vehicle_id", nullptr}, {"destination", order.delivery_node_id()}, {"warehouse", order.pickup_node_id()}, {"pickup_node_id", order.pickup_node_id()},
                     {"quantity", quantity}, {"priority", priority}, {"window", {{"earliest", window.earliest}, {"latest", window.latest}}},
-                    {"accepted", false}, {"reason", result.reason}, {"completed", nullptr}, {"pickup", nullptr}, {"late_minutes", 0}, {"penalty", 0}});
+                    {"accepted", false}, {"reason", result.reason}, {"completed", nullptr}, {"pickup", nullptr}, {"late_minutes", 0}, {"penalty", 0},
+                    {"source", cmd == "client_insert" ? "customer" : "dispatch"}, {"submitted_at", fleet_->clock().now()}});
             }
             insertion = {{"accepted", result.accepted}, {"id", id}, {"vehicle_id", nullable(result.vehicle_id)}, {"reason", result.reason}, {"path", result.path}};
         } else if (cmd != "state") { throw std::invalid_argument("unknown command"); }
