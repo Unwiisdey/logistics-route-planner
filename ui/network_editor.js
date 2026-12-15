@@ -39,7 +39,8 @@
     let s='<svg viewBox="0 0 1000 600" aria-label="路网草稿"><defs><marker id="ed-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L8 4L0 8" fill="#71859b"/></marker></defs>';
     for(const e of draft.edges){
       const a=pos(nodes.get(e.from_id)),b=pos(nodes.get(e.to_id)),dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy)||1,nx=-dy/len*4,ny=dx/len*4;
-      const path='M'+(a.x+nx)+' '+(a.y+ny)+' L'+(b.x+nx)+' '+(b.y+ny);
+      const inset=Math.min(17,len/3),ux=dx/len,uy=dy/len;
+      const path='M'+(a.x+nx+ux*inset)+' '+(a.y+ny+uy*inset)+' L'+(b.x+nx-ux*inset)+' '+(b.y+ny-uy*inset);
       s+='<path d="'+path+'" fill="none" stroke="'+(selected?.kind==='edge'&&selected.id===e.id?'#177b73':e.traffic_status==='closed'?'#bd555d':'#9eafc2')+'" stroke-width="'+(selected?.kind==='edge'&&selected.id===e.id?4:1.8)+'" marker-end="url(#ed-arrow)"/><path d="'+path+'" fill="none" stroke="transparent" stroke-width="14" data-edge="'+esc(e.id)+'"><title>'+esc(e.id)+' · '+esc(e.from_id)+' → '+esc(e.to_id)+'</title></path>';
     }
     for(const n of draft.nodes){
