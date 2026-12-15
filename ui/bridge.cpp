@@ -6,6 +6,7 @@
 #include <cmath>
 #include <iostream>
 #include <set>
+#include <sstream>
 
 using namespace logistics;
 using json = nlohmann::json;
@@ -29,7 +30,7 @@ public:
     FleetSession(const std::filesystem::path& network, const std::filesystem::path& orders)
         : initial_graph_(ConfigLoader::load_network(network)), initial_orders_(OrderConfigLoader::load(orders).initial_orders) { reset(); }
     void reset() { configure(settings_); }
-    void configure(const json& requested) {
+    void configure(const json& requested, const Graph* replacement = nullptr, bool commit = true) {
         auto settings = settings_;
         for (auto it = requested.begin(); it != requested.end(); ++it) {
             if (!settings.contains(it.key())) { throw std::invalid_argument("unknown setting: " + it.key()); }
@@ -53,16 +54,81 @@ public:
         const auto strategy = settings.at("strategy").get<std::string>();
         if (strategy != "distance" && strategy != "cost") { throw std::invalid_argument("invalid strategy"); }
         SimulationOptions o; o.step_minutes = 1;
-        auto candidate = std::make_unique<FleetSimulation>(initial_graph_,
+        const auto& graph = replacement ? *replacement : initial_graph_;
+        auto candidate = std::make_unique<FleetSimulation>(graph,
             std::vector<FleetVehicleSpec>{{"V01", "W01", cap1}, {"V02", "W01", cap2}}, initial_orders_, start, o,
             strategy == "distance" ? RouteStrategy::ShortestDistance : RouteStrategy::LowestCost);
         for (const auto& assignment : candidate->assignments()) {
             if (!assignment.accepted) { throw std::invalid_argument("initial order cannot be assigned: " + assignment.order_id + ": " + assignment.reason); }
         }
         if (settings.at("traffic_enabled").get<bool>()) { candidate->enable_traffic(traffic); }
+        if (!commit) { return; }
+        if (replacement) { initial_graph_ = *replacement; }
         fleet_ = std::move(candidate); settings_ = std::move(settings);
         latest_insertion_ = nullptr; rejected_.clear(); requested_.clear(); generated_ = 0;
         for (const auto& order : initial_orders_) { requested_.insert(order.id()); }
+    }
+    json network() const {
+        json nodes = json::array(), edges = json::array();
+        std::vector<NodeId> ids;
+        for (const auto& entry : initial_graph_.nodes()) { ids.push_back(entry.first); }
+        std::sort(ids.begin(), ids.end());
+        for (const auto& id : ids) {
+            const auto& n = *initial_graph_.find_node(id);
+            json window = n.time_window() ? json{{"earliest", n.time_window()->earliest}, {"latest", n.time_window()->latest}} : json(nullptr);
+            nodes.push_back({{"id", id}, {"type", to_string(n.type())}, {"x", n.x()}, {"y", n.y()}, {"demand", n.demand()}, {"time_window", window}});
+            for (const auto& e : initial_graph_.outgoing_edges(id)) {
+                edges.push_back({{"id", e.id()}, {"from_id", e.from_id()}, {"to_id", e.to_id()}, {"distance", e.distance()},
+                    {"time", e.base_time()}, {"cost", e.cost()}, {"traffic_status", to_string(e.traffic_status())}});
+            }
+        }
+        return {{"schema_version", 1}, {"nodes", nodes}, {"edges", edges}};
+    }
+    Graph read_editor_network(const json& input) const {
+        if (!input.is_object() || !input.contains("nodes") || !input.contains("edges") ||
+            !input.at("nodes").is_array() || !input.at("edges").is_array() ||
+            input.at("nodes").size() > 300 || input.at("edges").size() > 2000) {
+            throw std::invalid_argument("地图格式无效或超过 300 节点 / 2000 道路");
+        }
+        std::istringstream stream(input.dump());
+        auto graph = ConfigLoader::read_network(stream);
+        for (const auto& entry : graph.nodes()) {
+            const auto& n = entry.second;
+            if (n.id().size() > 40 || std::abs(n.x()) > 10000 || std::abs(n.y()) > 10000) {
+                throw std::invalid_argument("节点编号过长或坐标超出范围");
+            }
+            for (const auto& edge : graph.outgoing_edges(entry.first)) {
+                if (edge.id().size() > 40) { throw std::invalid_argument("道路编号过长"); }
+            }
+        }
+        if (!graph.find_node("W01") || graph.find_node("W01")->type() != NodeType::Warehouse) {
+            throw std::invalid_argument("请保留出发仓库 W01");
+        }
+        std::map<NodeId, std::vector<NodeId>> reverse;
+        for (const auto& entry : graph.nodes()) {
+            for (const auto& edge : graph.outgoing_edges(entry.first)) {
+                if (edge.traffic_status() == TrafficStatus::Closed) { continue; }
+                reverse[edge.to_id()].push_back(edge.from_id());
+            }
+        }
+        for (const bool backwards : {false, true}) {
+            std::set<NodeId> seen{"W01"};
+            std::vector<NodeId> pending{"W01"};
+            while (!pending.empty()) {
+                const auto id = pending.back(); pending.pop_back();
+                const auto visit = [&](const NodeId& next) {
+                    if (seen.insert(next).second) { pending.push_back(next); }
+                };
+                if (backwards) { for (const auto& next : reverse[id]) { visit(next); } }
+                else {
+                    for (const auto& edge : graph.outgoing_edges(id)) {
+                        if (edge.traffic_status() != TrafficStatus::Closed) { visit(edge.to_id()); }
+                    }
+                }
+            }
+            if (seen.size() != graph.node_count()) { throw std::invalid_argument("存在无法从 W01 到达或无法返回 W01 的节点，请补全道路"); }
+        }
+        return graph;
     }
     json state() const {
         json nodes = json::array(), edges = json::array(), vehicles = json::array(), orders = json::array(), events = json::array();
@@ -146,6 +212,15 @@ public:
     json command(const json& input) {
         const auto cmd = input.at("cmd").get<std::string>(); json insertion = nullptr;
         if (cmd == "reset") { reset(); }
+        else if (cmd == "network") {
+            auto output = state(); output["network"] = network(); return output;
+        } else if (cmd == "network_check" || cmd == "network_apply") {
+            const auto graph = read_editor_network(input.at("network"));
+            configure(settings_, &graph, cmd == "network_apply");
+            auto output = state(); output["network_valid"] = true;
+            output["network"] = cmd == "network_apply" ? network() : input.at("network");
+            return output;
+        }
         else if (cmd == "configure") {
             if (!input.at("settings").is_object()) { throw std::invalid_argument("settings must be an object"); }
             configure(input.at("settings"));

@@ -16,6 +16,7 @@ def main():
     (dist / "index.html").write_text(page, encoding="utf-8")
     (dist / "style.css").write_text((HERE / "fleet.css").read_text(encoding="utf-8"), encoding="utf-8")
     (dist / "app.js").write_text((HERE / "live.js").read_text(encoding="utf-8"), encoding="utf-8")
+    (dist / "network_editor.js").write_text((HERE / "network_editor.js").read_text(encoding="utf-8"), encoding="utf-8")
     print(f"Built formal fleet UI and historical replay at {dist}")
 
 

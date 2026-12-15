@@ -33,6 +33,37 @@ class BridgeTests(unittest.TestCase):
         reset=self.call(cmd='reset')
         self.assertEqual(reset['settings'],current['settings'])
         self.assertEqual(reset['time'],490)
+    def test_map_draft_validation_and_atomic_apply(self):
+        import copy
+        net=self.call(cmd='network')['network']
+        self.order(id='OLD-MANUAL')
+        self.call(cmd='advance',minutes=1)
+        before=self.call(cmd='state')
+        invalid=[]
+        disconnected=copy.deepcopy(net)
+        disconnected['nodes'].append(dict(id='NEW',type='delivery_point',x=3,y=3,demand=0,time_window=None))
+        invalid.append(disconnected)
+        missing=copy.deepcopy(net)
+        missing['nodes']=[n for n in missing['nodes'] if n['id']!='D03']
+        missing['edges']=[e for e in missing['edges'] if 'D03' not in (e['from_id'],e['to_id'])]
+        invalid.append(missing)
+        duplicate=copy.deepcopy(net);duplicate['edges'].append(duplicate['edges'][0]);invalid.append(duplicate)
+        negative=copy.deepcopy(net);negative['edges'][0]['time']=-1;invalid.append(negative)
+        for draft in invalid:
+            for cmd in ['network_check','network_apply']:
+                self.assertFalse(self.call(cmd=cmd,network=draft)['ok'])
+                self.assertEqual(self.call(cmd='state'),before)
+        draft=disconnected
+        for eid,a,b in [('NEWOUT','W01','NEW'),('NEWBACK','NEW','W01')]:
+            draft['edges'].append(dict(id=eid,from_id=a,to_id=b,distance=1,time=1,cost=1,traffic_status='clear'))
+        self.assertTrue(self.call(cmd='network_check',network=draft)['network_valid'])
+        self.assertEqual(self.call(cmd='state'),before)
+        applied=self.call(cmd='network_apply',network=draft)
+        self.assertEqual(applied['time'],480)
+        self.assertNotIn('OLD-MANUAL',[o['id'] for o in applied['orders']])
+        self.assertIn('NEW',[n['id'] for n in applied['nodes']])
+        self.assertTrue(self.order(id='TO-NEW',destination='NEW')['insertion']['accepted'])
+        self.assertIn('NEW',[n['id'] for n in self.call(cmd='reset')['nodes']])
     def order(self, **kwargs):
         body=dict(id='TEST-01',warehouse='W01',destination='D05',quantity=5,priority='urgent',earliest=480,latest=720)
         if 'pickup_node_id' in kwargs: body.pop('warehouse')

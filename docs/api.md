@@ -134,3 +134,9 @@ traffic.road_id 将道路当前耗时乘 1.8；可选 minutes 直接指定绝对
 DynamicOrder::improve(graph, context, seed, cache=nullptr, urgent_focus={})：对可行种子尝试至多 3 轮、累计 256 次动作移动，逐候选完整检查约束，返回不劣于种子的目标值；有 urgent_focus 时该单服务开始时间优先。失败种子原样返回，不承诺全局最优。initial/insert 自动使用，旧静态 Planner 保持原算法。
 
 HTTP 新增 configure，参数 settings 为对象，可部分更新：capacity_v01、capacity_v02、start_time（连续分钟，当天 0～1439）、strategy（distance/cost）、traffic_enabled（布尔）、traffic_interval_seconds、traffic_fraction_percent、seed。字段范围见 UI 手册；未知字段和非法类型拒绝。先完整创建、分配、校验候选车队再替换，失败时车队、订单、时钟和已应用设置均不变。成功后清除本轮手动订单与比较记录；reset 沿用已应用设置。state.settings 返回权威参数，页面草稿不影响执行。
+
+## 地图编辑接口
+
+network 返回当前启动基准图 network（schema_version/nodes/edges），包含 demand/time_window，使用基准耗时，不把运行中随机路况存为配置。network_check/network_apply 接收 network 对象，复用 ConfigLoader，并检查 W01 往返可达、初始订单约束和当前设置。check 不改状态，apply 先完整校验候选车队再发布，失败不改状态，成功清除本轮手动订单并重启。返回 network_valid 与 network。
+
+网络命令 JSON 请求上限 512 KiB，其他命令保持 8192 字节上限。本机 Host/Origin 校验不变。编辑图最多 300 节点/2000 道路，坐标绝对值不超过 10000，编号长度不超过 40 字节。不写入原配置文件或任意服务器路径。

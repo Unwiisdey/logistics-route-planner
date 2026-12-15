@@ -83,6 +83,19 @@ class UIHTTPTests(unittest.TestCase):
         self.assertTrue(result["ok"])
         self.assertGreater(result["traffic_version"],before["traffic_version"])
 
+    def test_network_payload_and_failed_apply(self):
+        original=self.post({"cmd":"network"})["network"]
+        self.assertGreater(len(json.dumps(original)),8192)
+        before=self.post({"cmd":"state"})
+        self.assertTrue(self.post({"cmd":"network_check","network":original})["network_valid"])
+        self.assertEqual(self.post({"cmd":"state"}),before)
+        invalid=dict(original,nodes=[])
+        self.assertFalse(self.post({"cmd":"network_apply","network":invalid})["ok"])
+        self.assertEqual(self.post({"cmd":"state"}),before)
+        with self.assertRaises(HTTPError) as caught:
+            self.post({"cmd":"state","padding":"x"*9000})
+        self.assertEqual(caught.exception.code,400)
+
     def test_unknown_command_and_external_origin_cannot_mutate_state(self):
         for body, headers, status in [({"cmd":"unknown"},{},400),
                 ({"cmd":"reset"},{"Origin":"https://example.com"},403)]:

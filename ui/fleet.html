@@ -12,7 +12,9 @@
     <div class="header-end"><span class="connection" id="connection">正在连接</span><span class="review-badge">正式系统 · 双车调度</span></div>
   </header>
   <div class="review-strip"><span class="review-dot"></span><span>双车配送工作台</span><span class="strip-separator">/</span><span>仓库 / 中转站取货 · 动态插单 · 自动重规划</span></div>
+  <nav class="app-navigation" aria-label="工作台页面"><button id="nav-dispatch" class="selected" aria-current="page">调度台</button><button id="nav-editor">地图编辑</button><span>第 1 阶段 · 路网编辑</span></nav>
   <main>
+  <div id="dispatch-view">
     <section class="control-bar" aria-label="仿真控制">
       <div class="clock-box"><span class="caption">共享模拟时钟</span><strong id="clock">08:00:00</strong></div>
       <div class="control-buttons"><button class="primary" id="play" disabled>▶ 开始仿真</button><button id="step" disabled>单步 +1 分钟</button><label class="speed-label">播放速度<select id="speed" aria-label="播放速度"><option value="0.5">0.5 分钟 / 步</option><option value="1" selected>1 分钟 / 步</option><option value="5">5 分钟 / 步</option></select></label><button class="text-button" id="reset" disabled>重置</button></div>
@@ -65,7 +67,37 @@
     </div>
     <div class="event-workspace"><section class="panel events-panel"><div class="panel-heading"><div><h2>事件日志</h2><p class="muted">统一时间线，查看分单、取送与共享路况</p></div><select id="log-filter" aria-label="日志筛选"><option value="all">全部事件</option><option value="V01">V01</option><option value="V02">V02</option><option value="order">订单分配</option><option value="traffic">共享路况</option></select></div><ol id="events"></ol></section><section class="panel replan-panel"><div class="panel-heading"><div><h2>最近路线调整</h2><p class="muted">保留已有任务归属，修复受影响区间</p></div></div><div id="replan-detail" class="replan-detail"><div class="empty-state">出现拥堵或插入订单后，<br>在这里查看路线调整结果。</div></div></section></div>
     <footer><span id="fleet-settings-note">C++17 双车配送系统 · 本地运行</span><span><a href="/replay.html">查看历史单车回放</a></span></footer>
+  </div>
+  <section id="editor-view" hidden aria-label="地图编辑器">
+    <div class="panel editor-toolbar"><div><h2>地图编辑</h2><p class="muted">在草稿中修改。应用会重新开始仿真并清除本轮手动订单，不覆盖仓库内的原始配置。</p></div>
+      <div class="editor-actions"><button id="ed-check">检查地图</button><button id="ed-apply" class="primary">应用并重新开始</button><button id="ed-local">保存本机草稿</button><button id="ed-restore">恢复本机草稿</button><button id="ed-export">导出 JSON</button><label class="editor-upload">导入 JSON<input id="ed-import" type="file" accept=".json,application/json"></label><button id="ed-reload">读取当前已应用地图</button></div>
+    </div>
+    <p id="ed-result" class="notice" role="status" aria-live="polite"></p>
+    <div class="editor-workspace">
+      <section class="panel editor-canvas-panel"><div class="panel-heading"><h2>路网草稿 <small id="ed-count"></small></h2><select id="ed-mode" aria-label="地图编辑操作"><option value="select">选择 / 拖动节点</option><option value="add">点击空白添加配送点</option><option value="connect">依次点击起点和终点连路</option></select></div>
+        <p class="muted" id="ed-hint">点击节点或道路查看属性，拖动节点调整位置。</p><div id="ed-map" aria-label="可编辑道路网络"></div>
+        <div class="editor-lists"><label>选择节点<select id="ed-node-list" aria-label="选择节点"></select></label><label>选择道路<select id="ed-edge-list" aria-label="选择道路"></select></label></div>
+        <p class="muted">坐标单位 km。拖动节点只改显示位置，道路权重由右侧属性设置，双向通行需两条有向边。</p>
+      </section>
+      <aside class="panel editor-properties">
+        <h2 id="ed-title">节点属性</h2>
+        <form id="ed-node-form" class="form-grid">
+          <label>编号<input name="id" required maxlength="40"></label><label>类型<select name="type"><option value="delivery_point">配送点</option><option value="warehouse">仓库</option><option value="transfer_station">中转站</option></select></label>
+          <label>X / km<input name="x" type="number" step="any" required></label><label>Y / km<input name="y" type="number" step="any" required></label>
+          <button type="submit" class="primary wide">保存节点属性</button>
+        </form>
+        <form id="ed-edge-form" class="form-grid" hidden>
+          <label class="wide">道路编号<input name="id" required maxlength="40"></label><label>起点<select name="from_id"></select></label><label>终点<select name="to_id"></select></label>
+          <label>距离 / km<input name="distance" type="number" min="0" step="any" required></label><label>耗时 / 分钟<input name="time" type="number" min="0" step="any" required></label><label>费用 / 元<input name="cost" type="number" min="0" step="any" required></label><label>状态<select name="traffic_status"><option value="clear">畅通</option><option value="congested">拥堵</option><option value="closed">关闭</option></select></label>
+          <label class="wide"><input name="reverse" type="checkbox">新增时同时创建反向道路（相同权重）</label><button type="submit" class="primary wide">保存道路属性</button>
+        </form>
+        <button id="ed-delete" class="editor-delete">删除选中节点</button>
+        <p class="muted">删除节点会一并删除关联道路。W01 和初始订单涉及的取送点需保留，否则检查无法通过。</p>
+      </aside>
+    </div>
+  </section>
   </main>
 </div>
 <script src="app.js"></script>
+<script src="network_editor.js"></script>
 </body></html>

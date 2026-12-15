@@ -103,11 +103,13 @@ class Handler(SimpleHTTPRequestHandler):
             return
         try:
             size = int(self.headers.get("Content-Length", "0"))
-            if not 0 < size <= 8192:
+            if not 0 < size <= 524288:
                 raise ValueError("Invalid request length")
             body = json.loads(self.rfile.read(size))
-            if not isinstance(body, dict) or body.get("cmd") not in {"state", "reset", "advance", "insert", "traffic", "configure"}:
+            if not isinstance(body, dict) or body.get("cmd") not in {"state", "reset", "advance", "insert", "traffic", "configure", "network", "network_check", "network_apply"}:
                 raise ValueError("Unsupported command")
+            if size > 8192 and body["cmd"] not in {"network_check", "network_apply"}:
+                raise ValueError("Request too large")
             self.reply(self.bridge.command(body))
         except (ValueError, TypeError) as error:
             self.reply({"ok": False, "error": str(error)}, 400)

@@ -67,14 +67,16 @@
     if (state.playing) state.timer=setTimeout(tick,650);
   }
   function initOptions(data) {
+    const signature=JSON.stringify([data.nodes.map(n=>[n.id,n.type]),data.edges.map(e=>e.id)]);
+    if(signature!==initOptions.signature){form.elements.warehouse.innerHTML='';initOptions.signature=signature;}
     const options=items=>items.map(([value,label])=>`<option value="${esc(value)}">${esc(label)}</option>`).join('');
     if (!form.elements.warehouse.options.length) {
       form.elements.warehouse.innerHTML=options(data.nodes.filter(n=>(n.type==='warehouse'||n.type==='transfer_station')).map(n=>[n.id,`${n.id}（${n.type==='warehouse'?'仓库':'中转站'}）`]));
       form.elements.destination.innerHTML=options(data.nodes.filter(n=>n.type==='delivery_point').map(n=>[n.id,n.id]));
       form.elements.warehouse.value='W01';
-      form.elements.destination.value='D05';
+      form.elements.destination.value=data.nodes.some(n=>n.id==='D05')?'D05':form.elements.destination.options[0]?.value || '';
       $('road').innerHTML=options(data.edges.map(e=>[e.id,`${e.id}`]));
-      state.road=data.vehicles[0].future_roads[0] || data.edges[0].id;
+      state.road=data.vehicles[0].future_roads[0] || data.edges[0]?.id || '';
       $('road').value=state.road;
     }
   }
@@ -250,5 +252,6 @@
   $('vehicles').addEventListener('keydown',e=>{if(e.target.matches('.vehicle-card')&&(e.key==='Enter'||e.key===' ')){e.preventDefault();focus(e.target.dataset.vehicle);}});
   document.addEventListener('visibilitychange',()=>{if(document.hidden)stop();});
   window.addEventListener('pagehide',stop);
+  window.fleetUI={stop,command};
   init();
 })();

@@ -4,7 +4,8 @@
   "scripts": {
     "check:replay": "node verify_demo.cjs",
     "check:live": "node verify_live.cjs",
-    "check:hubs": "node verify_hubs.cjs"
+    "check:hubs": "node verify_hubs.cjs",
+    "check:editor": "node verify_editor.cjs"
   },
   "devDependencies": {
     "playwright": "1.62.1"
