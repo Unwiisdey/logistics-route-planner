@@ -1,0 +1,72 @@
+const {chromium}=require(process.env.DEMO_PLAYWRIGHT||'playwright');
+const assert=require('node:assert/strict');
+const path=require('node:path');
+(async()=>{
+ const browser=await chromium.launch({channel:process.platform==='win32'?'msedge':undefined,headless:true});
+ const page=await browser.newPage({viewport:{width:1440,height:1100}});
+ const errors=[];page.on('pageerror',e=>errors.push(e.message));
+ const call=async(cmd,extra={})=>await (await page.request.post('http://127.0.0.1:8765/api/command',{data:{cmd,...extra}})).json();
+ const initial=(await call('network')).network,settings=(await call('state')).settings;
+ try{
+  await call('configure',{settings:{traffic_enabled:false}});
+  await page.goto('http://127.0.0.1:8765/');
+  await page.waitForFunction(()=>window.fleetUI);
+  await page.locator('#nav-structures').click();
+  await page.locator('#ds-list [data-adj]').first().waitFor();
+  assert((await page.locator('#ds-selection').innerText()).includes('T01'));
+  assert.equal(await page.locator('#ds-list [data-adj]').count(),6);
+  await page.locator('#ds-list [data-adj=E010]').click();
+  assert((await page.locator('#ds-selection').innerText()).includes('T01 → D03'));
+  assert.equal(await page.locator('#ds-matrix .ds-cell-selected').count(),1);
+  await page.locator('#ds-metric').selectOption('time');
+  await page.waitForFunction(()=>document.querySelector('#ds-list [data-adj=E010]').textContent.includes('5.604'));
+  await call('traffic',{road_id:'E010'});
+  await page.locator('#ds-refresh').click();
+  await page.waitForFunction(()=>document.querySelector('#ds-list [data-adj=E010]').textContent.includes('10.087'));
+  await page.locator('#ds-all').check();
+  assert.equal(await page.locator('#ds-matrix tbody tr').count(),30);
+  await page.locator('#ds-matrix [data-from=D03][data-to=T01]').click();
+  assert((await page.locator('#ds-selection').innerText()).includes('D03 → T01'));
+  await page.locator('#ds-map [data-ds-node=T01] circle').click();
+  assert.equal(await page.locator('#ds-node').inputValue(),'T01');
+  assert.equal(await page.locator('.ds-vehicle').count(),2);
+  const oldTasks=await page.locator('#ds-queues').innerText();
+  const inserted=await call('insert',{order:{id:'DS-NEW',pickup_node_id:'T02',destination:'D18',quantity:5,priority:'urgent',earliest:480,latest:720}});
+  assert(inserted.insertion.accepted);
+  await page.locator('#ds-refresh').click();
+  await page.waitForFunction(()=>document.getElementById('ds-queues').textContent.includes('DS-NEW'));
+  assert.notEqual(await page.locator('#ds-queues').innerText(),oldTasks);
+  await page.locator('#ds-step').click();
+  await page.waitForFunction(()=>document.getElementById('ds-clock').textContent.includes('08:01'));
+  for(let i=0;i<4;i++)await call('advance',{minutes:10});
+  await page.locator('#ds-refresh').click();
+  await page.waitForFunction(()=>!document.getElementById('ds-queues').textContent.includes('送 DS-NEW'));
+  await page.locator('#nav-editor').click();
+  await page.locator('#ed-map svg').waitFor();
+  await page.locator('#ed-edge-list').selectOption('E010');
+  await page.locator('#ed-edge-form [name=time]').fill('1.234');
+  await page.locator('#ed-edge-form').getByRole('button',{name:'保存道路属性'}).click();
+  const before=await call('state');
+  await page.locator('#nav-structures').click();
+  await page.locator('#ds-source').selectOption('draft');
+  await page.waitForFunction(()=>document.getElementById('ds-map-note').textContent.includes('草稿'));
+  await page.locator('#ds-node').selectOption('T01');
+  assert((await page.locator('#ds-list [data-adj=E010]').innerText()).includes('1.234'));
+  assert.deepEqual((await call('state')).vehicles,before.vehicles);
+  await page.locator('#ds-list [data-adj=E010]').click();
+  await page.locator('#ds-all').uncheck();
+  await call('reset');
+  await page.locator('#ds-refresh').click();
+  await page.waitForFunction(()=>document.getElementById('ds-clock').textContent.includes('08:00'));
+  await page.screenshot({path:path.join(__dirname,'../docs/maps/data-structures.png'),fullPage:true});
+  for(const width of [1440,1024,390,320]){
+   await page.setViewportSize({width,height:1100});
+   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'overflow '+width);
+  }
+  assert.deepEqual(errors,[]);
+  console.log('PASS: graph/list/matrix linkage, metrics and live traffic, draft isolation, queues insertion/completion, step, responsive layout');
+ }finally{
+  await call('network_apply',{network:initial});await call('configure',{settings});
+  await browser.close();
+ }
+})().catch(e=>{console.error(e);process.exit(1)});

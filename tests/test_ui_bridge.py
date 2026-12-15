@@ -64,6 +64,33 @@ class BridgeTests(unittest.TestCase):
         self.assertIn('NEW',[n['id'] for n in applied['nodes']])
         self.assertTrue(self.order(id='TO-NEW',destination='NEW')['insertion']['accepted'])
         self.assertIn('NEW',[n['id'] for n in self.call(cmd='reset')['nodes']])
+    def test_inspection_matches_core_graph_and_is_read_only(self):
+        before=self.call(cmd='state')
+        net=self.call(cmd='network')['network']
+        for metric in ['distance','time','cost']:
+            view=self.call(cmd='inspect',metric=metric)['inspection']
+            ids=view['node_ids']
+            self.assertEqual(ids,sorted(ids))
+            rows={r['from_id']:r['edges'] for r in view['adjacency']}
+            for i,a in enumerate(ids):
+                by_to={e['to_id']:e for e in rows[a]}
+                for j,b in enumerate(ids):
+                    expected=0 if a==b else by_to[b][metric] if b in by_to else None
+                    self.assertEqual(view['matrix'][i][j],expected)
+            self.assertEqual(self.call(cmd='state'),before)
+        draft=dict(schema_version=1,nodes=[
+            dict(id='A',type='delivery_point',x=0,y=0),
+            dict(id='B',type='delivery_point',x=1,y=1),
+            dict(id='C',type='delivery_point',x=2,y=1)],edges=[
+            dict(id='ZERO',from_id='A',to_id='B',distance=0,time=2,cost=0,traffic_status='closed')])
+        view=self.call(cmd='inspect',metric='distance',network=draft)['inspection']
+        self.assertEqual(view['source'],'draft')
+        self.assertEqual(view['matrix'],[[0,0,None],[None,0,None],[None,None,0]])
+        self.assertEqual(view['adjacency'][0]['edges'][0]['traffic_status'],'closed')
+        self.assertEqual(self.call(cmd='state'),before)
+        self.assertFalse(self.call(cmd='inspect',metric='invalid')['ok'])
+        self.assertEqual(self.call(cmd='state'),before)
+        self.assertEqual(self.call(cmd='network')['network'],net)
     def order(self, **kwargs):
         body=dict(id='TEST-01',warehouse='W01',destination='D05',quantity=5,priority='urgent',earliest=480,latest=720)
         if 'pickup_node_id' in kwargs: body.pop('warehouse')

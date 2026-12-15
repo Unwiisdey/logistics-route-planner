@@ -252,6 +252,16 @@
   $('vehicles').addEventListener('keydown',e=>{if(e.target.matches('.vehicle-card')&&(e.key==='Enter'||e.key===' ')){e.preventDefault();focus(e.target.dataset.vehicle);}});
   document.addEventListener('visibilitychange',()=>{if(document.hidden)stop();});
   window.addEventListener('pagehide',stop);
-  window.fleetUI={stop,command};
+  function showPage(name){
+    stop();
+    for(const p of ['dispatch','editor','structures']){
+      $(p+'-view').hidden=p!==name;
+      const button=$('nav-'+p);button.classList.toggle('selected',p===name);
+      if(p===name)button.setAttribute('aria-current','page');else button.removeAttribute('aria-current');
+    }
+    window.dispatchEvent(new CustomEvent('fleet-page',{detail:name}));
+  }
+  $('nav-dispatch').onclick=()=>showPage('dispatch');
+  window.fleetUI={stop,command,showPage};
   init();
 })();

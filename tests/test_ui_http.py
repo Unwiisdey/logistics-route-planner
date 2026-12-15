@@ -88,6 +88,7 @@ class UIHTTPTests(unittest.TestCase):
         self.assertGreater(len(json.dumps(original)),8192)
         before=self.post({"cmd":"state"})
         self.assertTrue(self.post({"cmd":"network_check","network":original})["network_valid"])
+        self.assertEqual(self.post({"cmd":"inspect","network":original})["inspection"]["source"],"draft")
         self.assertEqual(self.post({"cmd":"state"}),before)
         invalid=dict(original,nodes=[])
         self.assertFalse(self.post({"cmd":"network_apply","network":invalid})["ok"])

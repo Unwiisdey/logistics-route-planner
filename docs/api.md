@@ -140,3 +140,9 @@ HTTP 新增 configure，参数 settings 为对象，可部分更新：capacity_v
 network 返回当前启动基准图 network（schema_version/nodes/edges），包含 demand/time_window，使用基准耗时，不把运行中随机路况存为配置。network_check/network_apply 接收 network 对象，复用 ConfigLoader，并检查 W01 往返可达、初始订单约束和当前设置。check 不改状态，apply 先完整校验候选车队再发布，失败不改状态，成功清除本轮手动订单并重启。返回 network_valid 与 network。
 
 网络命令 JSON 请求上限 512 KiB，其他命令保持 8192 字节上限。本机 Host/Origin 校验不变。编辑图最多 300 节点/2000 道路，坐标绝对值不超过 10000，编号长度不超过 40 字节。不写入原配置文件或任意服务器路径。
+
+## 数据结构透视接口
+
+inspect 接收 metric（distance/time/cost，默认 distance），可附 network 草稿。没有 network 时查询 FleetSimulation 当前共享图。返回标准实时 state 与 inspection，其中 source 为 live/draft，node_ids 排序，adjacency 按起点分组、出边按终点排序，matrix 按 node_ids 行列排列。矩阵直接调用 Graph::adjacency_matrix，无直接边 null，对角线 0，关闭边保留存储权重。图行与矩阵只读，不更新图版本、路况或缓存。
+
+草稿复用结构和大小校验，允许尚未连通的中间草稿，无需存在 W01。不会执行接单或发布草稿。队列沿用 state.vehicles[].tasks，仍来自当前已应用车队。inspect 允许至多 512 KiB 请求，其他既有上限与来源校验不变。

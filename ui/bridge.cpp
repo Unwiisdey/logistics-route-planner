@@ -84,7 +84,7 @@ public:
         }
         return {{"schema_version", 1}, {"nodes", nodes}, {"edges", edges}};
     }
-    Graph read_editor_network(const json& input) const {
+    Graph read_editor_network(const json& input, bool require_connected = true) const {
         if (!input.is_object() || !input.contains("nodes") || !input.contains("edges") ||
             !input.at("nodes").is_array() || !input.at("edges").is_array() ||
             input.at("nodes").size() > 300 || input.at("edges").size() > 2000) {
@@ -101,6 +101,7 @@ public:
                 if (edge.id().size() > 40) { throw std::invalid_argument("道路编号过长"); }
             }
         }
+        if (!require_connected) { return graph; }
         if (!graph.find_node("W01") || graph.find_node("W01")->type() != NodeType::Warehouse) {
             throw std::invalid_argument("请保留出发仓库 W01");
         }
@@ -212,6 +213,29 @@ public:
     json command(const json& input) {
         const auto cmd = input.at("cmd").get<std::string>(); json insertion = nullptr;
         if (cmd == "reset") { reset(); }
+        else if (cmd == "inspect") {
+            const auto metric = input.value("metric", std::string("distance"));
+            if (metric != "distance" && metric != "time" && metric != "cost") { throw std::invalid_argument("invalid inspection metric"); }
+            const auto draft = input.contains("network");
+            const auto graph = draft ? read_editor_network(input.at("network"), false) : fleet_->network();
+            const auto matrix = graph.adjacency_matrix(metric == "time" ? WeightMetric::Time : metric == "cost" ? WeightMetric::Cost : WeightMetric::Distance);
+            json rows = json::array(), weights = json::array();
+            for (std::size_t i = 0; i < matrix.node_ids.size(); ++i) {
+                const auto& id = matrix.node_ids[i];
+                json edges = json::array(), cells = json::array();
+                for (const auto& edge : graph.outgoing_edges(id)) {
+                    edges.push_back({{"id", edge.id()}, {"to_id", edge.to_id()}, {"distance", edge.distance()},
+                        {"time", edge.time()}, {"cost", edge.cost()}, {"traffic_status", to_string(edge.traffic_status())}});
+                }
+                std::sort(edges.begin(), edges.end(), [](const json& a, const json& b) { return a.at("to_id").get<std::string>() < b.at("to_id").get<std::string>(); });
+                for (const auto& cell : matrix.weights[i]) { cells.push_back(nullable(cell)); }
+                rows.push_back({{"from_id", id}, {"edges", edges}}); weights.push_back(cells);
+            }
+            auto output = state();
+            output["inspection"] = {{"source", draft ? "draft" : "live"}, {"metric", metric},
+                {"node_ids", matrix.node_ids}, {"adjacency", rows}, {"matrix", weights}};
+            return output;
+        }
         else if (cmd == "network") {
             auto output = state(); output["network"] = network(); return output;
         } else if (cmd == "network_check" || cmd == "network_apply") {

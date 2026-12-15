@@ -138,10 +138,10 @@
     try{setDraft(r.network);dirty=false;render();message('已读取当前已应用地图。编辑草稿不会改变车辆运行状态。');}catch(err){message(err.message,true);}
   }
   function page(editor){
-    window.fleetUI.stop();$('dispatch-view').hidden=editor;$('editor-view').hidden=!editor;
-    for(const [id,active] of [['nav-dispatch',!editor],['nav-editor',editor]]){$(id).classList.toggle('selected',active);if(active)$(id).setAttribute('aria-current','page');else $(id).removeAttribute('aria-current');}
+    window.fleetUI.showPage(editor?'editor':'dispatch');
     if(editor&&!draft)load();
   }
+  window.networkEditor={getDraft:()=>draft?clone(draft):null};
   $('nav-dispatch').onclick=()=>page(false);$('nav-editor').onclick=()=>page(true);
   $('ed-reload').onclick=load;
   for(const cmd of ['check','apply'])$('ed-'+cmd).onclick=async()=>{
