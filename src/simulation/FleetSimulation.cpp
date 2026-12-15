@@ -38,6 +38,9 @@ FleetSimulation::FleetSimulation(Graph graph, std::vector<FleetVehicleSpec> vehi
     : graph_(std::make_shared<Graph>(std::move(graph))), clock_(std::make_shared<SimClock>(start, options.step_minutes)),
       specs_(std::move(vehicles)), options_(std::move(options)), strategy_(strategy) {
     if (specs_.empty()) { throw std::invalid_argument("fleet requires at least one vehicle"); }
+    for (const auto& entry : graph_->nodes()) {
+        for (const auto& e : graph_->outgoing_edges(entry.first)) { background_.emplace(e.id(), TrafficUpdate{e.id(), e.time(), e.traffic_status()}); }
+    }
     std::set<std::string> ids;
     for (const auto& spec : specs_) {
         const auto* warehouse = graph_->find_node(spec.warehouse);
@@ -131,7 +134,83 @@ void FleetSimulation::enable_traffic(TrafficOptions options) {
     if (next <= clock_->now()) { throw std::invalid_argument("traffic interval below clock precision"); }
     traffic_ = std::move(candidate); next_traffic_ = next;
 }
+bool FleetSimulation::cancel_order(const OrderId& id, std::string& reason) {
+    const auto owner = ownership_.find(id);
+    if (owner == ownership_.end()) { reason = "unknown accepted order"; return false; }
+    for (const auto& vehicle : vehicles_) {
+        if (vehicle->vehicle().id() == owner->second) { return vehicle->cancel_order(id, reason); }
+    }
+    throw std::logic_error("missing order owner");
+}
+TrafficUpdate FleetSimulation::effective(const TrafficUpdate& update, const std::vector<Incident>& incidents) const {
+    auto result = update;
+    if (update.status == TrafficStatus::Closed) { return result; }
+    for (const auto& event : incidents) {
+        if (event.active && (event.kind == "rain" || event.road_id == update.road_id)) {
+            result.time *= event.multiplier;
+            if (!std::isfinite(result.time)) { throw std::overflow_error("incident travel time overflow"); }
+            result.status = TrafficStatus::Congested;
+        }
+    }
+    return result;
+}
 void FleetSimulation::apply_traffic(const std::vector<TrafficUpdate>& updates) {
+    TrafficSimulator::validate(*graph_, clock_->now(), updates);
+    auto background = background_;
+    std::vector<TrafficUpdate> composed;
+    for (const auto& update : updates) {
+        background.at(update.road_id) = update;
+        composed.push_back(effective(update, incidents_));
+    }
+    publish_traffic(composed);
+    background_ = std::move(background);
+}
+void FleetSimulation::replace_incidents(std::vector<Incident> incidents) {
+    std::vector<TrafficUpdate> updates;
+    for (const auto& entry : background_) {
+        const auto value = effective(entry.second, incidents);
+        const auto* edge = graph_->find_edge_by_id(entry.first);
+        if (edge->time() != value.time || edge->traffic_status() != value.status) { updates.push_back(value); }
+    }
+    publish_traffic(updates); incidents_ = std::move(incidents);
+}
+std::string FleetSimulation::start_incident(const std::string& kind, Minutes duration, const RoadId& road, double multiplier) {
+    if ((kind != "rain" && kind != "accident") || !std::isfinite(duration) || duration <= 0 || duration > 1440 || incidents_.size() >= 1000) {
+        throw std::invalid_argument("invalid event kind/duration or event limit reached");
+    }
+    if (kind == "rain" && !road.empty()) { throw std::invalid_argument("rain applies to the whole network"); }
+    if (kind == "accident") {
+        const auto* e = graph_->find_edge_by_id(road);
+        if (!e || e->traffic_status() == TrafficStatus::Closed) { throw std::invalid_argument("accident requires an open road"); }
+    }
+    for (const auto& event : incidents_) {
+        if (event.active && event.kind == kind && (kind == "rain" || event.road_id == road)) { throw std::invalid_argument("event already active"); }
+    }
+    if (multiplier == 0) { multiplier = kind == "rain" ? 1.5 : 3; }
+    if (!std::isfinite(multiplier) || multiplier < 1.2 || multiplier > 5) { throw std::invalid_argument("event multiplier must be in [1.2,5]"); }
+    const auto end = detail::checked_sum(clock_->now(), duration);
+    if (end <= clock_->now()) { throw std::invalid_argument("event duration below clock precision"); }
+    const auto id = "EV" + std::to_string(incidents_.size() + 1);
+    auto next = incidents_; next.push_back({id, kind, road, clock_->now(), end, multiplier, true, std::nullopt, {}});
+    replace_incidents(std::move(next)); return id;
+}
+void FleetSimulation::end_incident(const std::string& id) {
+    auto next = incidents_;
+    auto found = std::find_if(next.begin(), next.end(), [&](const Incident& e) { return e.id == id; });
+    if (found == next.end() || !found->active) { throw std::invalid_argument("event is not active"); }
+    found->active = false; found->ended_at = clock_->now(); found->end_reason = "manual";
+    replace_incidents(std::move(next));
+}
+void FleetSimulation::expire_incidents() {
+    auto next = incidents_; bool changed = false;
+    for (auto& event : next) {
+        if (event.active && event.end <= clock_->now()) {
+            event.active = false; event.ended_at = clock_->now(); event.end_reason = "expired"; changed = true;
+        }
+    }
+    if (changed) { replace_incidents(std::move(next)); }
+}
+void FleetSimulation::publish_traffic(const std::vector<TrafficUpdate>& updates) {
     const auto changes = TrafficSimulator::validate(*graph_, clock_->now(), updates);
     std::set<RoadId> triggers;
     for (const auto& change : changes) { if (change.triggers_replan) { triggers.insert(change.road_id); } }
@@ -159,12 +238,19 @@ void FleetSimulation::advance(Minutes minutes) {
     while (clock_->now() < target) {
         auto next = traffic_ ? std::min(target, next_traffic_) : target;
         for (const auto& vehicle : vehicles_) { if (!vehicle->finished_) { next = std::min(next, vehicle->phase_end_); } }
+        for (const auto& event : incidents_) { if (event.active) { next = std::min(next, event.end); } }
         clock_->advance(next - clock_->now());
         for (const auto& vehicle : vehicles_) {
             vehicle->update_travel_remaining();
         }
+        expire_incidents();
         if (traffic_ && next == next_traffic_) {
-            apply_traffic(traffic_->sample(*graph_));
+            auto background_graph = *graph_;
+            for (const auto& entry : background_) {
+                const auto* e = background_graph.find_edge_by_id(entry.first);
+                if (e->traffic_status() != TrafficStatus::Closed) { background_graph.update_edge_traffic(e->from_id(), e->to_id(), entry.second.time, entry.second.status); }
+            }
+            apply_traffic(traffic_->sample(background_graph));
             next_traffic_ = detail::checked_sum(next_traffic_, traffic_->options().interval_minutes);
             if (next_traffic_ <= next) { throw std::overflow_error("traffic interval below clock precision"); }
         }
@@ -184,6 +270,12 @@ std::vector<OrderId> FleetSimulation::waiting_pickups(const NodeId& pickup_node)
     return result;
 }
 void FleetSimulation::write_log(std::ostream& out) const {
+    for (const auto& event : incidents_) {
+        out << '[' << SimClock::format(event.start) << "] incident=" << event.id << " kind=" << event.kind
+            << " road=" << event.road_id << " multiplier=" << event.multiplier << " active=" << event.active;
+        if (event.ended_at) { out << " ended=" << SimClock::format(*event.ended_at) << " reason=" << event.end_reason; }
+        out << '\n';
+    }
     for (const auto& assignment : assignments_) {
         out << '[' << SimClock::format(assignment.time) << "] order=" << assignment.order_id
             << " accepted=" << assignment.accepted << " vehicle=" << assignment.vehicle_id.value_or("none")
@@ -226,5 +318,18 @@ void FleetSimulation::export_csv(const std::filesystem::path& directory) const {
             << ',' << assignment.accepted << ',' << csv(assignment.reason) << ',' << csv(path) << '\n';
     }
     out.flush();
+    std::ofstream incident_file(directory / "incidents.csv", std::ios::binary);
+    if (!incident_file) { throw std::runtime_error("cannot create incidents CSV"); }
+    incident_file.exceptions(std::ios::badbit | std::ios::failbit);
+    incident_file.imbue(std::locale::classic());
+    incident_file << std::setprecision(std::numeric_limits<double>::max_digits10);
+    incident_file << "id,kind,road_id,start,end,multiplier,active,ended_at,end_reason\n";
+    for (const auto& e : incidents_) {
+        incident_file << csv(e.id) << ',' << csv(e.kind) << ',' << csv(e.road_id) << ',' << e.start << ',' << e.end
+            << ',' << e.multiplier << ',' << e.active << ',';
+        if (e.ended_at) { incident_file << *e.ended_at; }
+        incident_file << ',' << csv(e.end_reason) << '\n';
+    }
+    incident_file.flush();
 }
 }  // namespace logistics

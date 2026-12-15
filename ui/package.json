@@ -6,7 +6,8 @@
     "check:live": "node verify_live.cjs",
     "check:hubs": "node verify_hubs.cjs",
     "check:editor": "node verify_editor.cjs",
-    "check:structures": "node verify_structures.cjs"
+    "check:structures": "node verify_structures.cjs",
+    "check:incidents": "node verify_incidents.cjs"
   },
   "devDependencies": {
     "playwright": "1.62.1"

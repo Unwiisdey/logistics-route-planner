@@ -996,3 +996,14 @@
 .ds-front {border-color:#3b9e92;background:#e7f5f0;}
 @media(max-width:900px){.structures-workspace,.queue-grid{grid-template-columns:1fr;}}
 @media(max-width:550px){.structure-controls label{width:100%;}.matrix-panel,.queue-panel{padding:12px;}}
+
+.incident-panel {padding:18px;margin-bottom:18px;}
+.incident-panel .structure-controls {margin-bottom:12px;}
+#incident-result {margin:8px 0;font-size:13px;color:#276e63;}
+.incident-entry {display:flex;flex-wrap:wrap;gap:12px;align-items:center;padding:10px 0;border-top:1px solid #e2e9ef;}
+.incident-entry strong {margin-right:auto;}
+.rain-badge {color:#276ba2;background:#e8f2fa;border-radius:7px;padding:6px 10px;}
+#map {position:relative;}
+#map.raining::after {content:"";position:absolute;inset:0;pointer-events:none;border-radius:12px;background:repeating-linear-gradient(110deg,transparent 0 35px,rgba(81,139,187,.16) 36px 37px,transparent 38px 65px);}
+.cancel-order {display:block;margin-top:5px;font-size:12px;color:#a13c42;}
+@media(prefers-reduced-motion:no-preference){#map.raining::after {animation:rain-flow 1s linear infinite;}@keyframes rain-flow{from{background-position:0 0;}to{background-position:-65px 120px;}}}

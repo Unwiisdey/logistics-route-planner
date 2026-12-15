@@ -260,7 +260,7 @@ SimulationSnapshot Simulation::snapshot() const {
 }
 std::vector<NodeId> Simulation::remaining_deliveries() const {
     std::vector<NodeId> result;
-    for (const auto& task : deliveries_) { if (!task.delivered_at) { result.push_back(task.node_id); } }
+    for (const auto& task : deliveries_) { if (!task.delivered_at && !task.cancelled_at) { result.push_back(task.node_id); } }
     return result;
 }
 std::vector<OrderId> Simulation::waiting_pickups(const NodeId& pickup_node) const {
@@ -270,7 +270,7 @@ std::vector<OrderId> Simulation::waiting_pickups(const NodeId& pickup_node) cons
     }
     std::vector<OrderId> result;
     for (const auto& task : deliveries_) {
-        if (task.pickup_node_id == pickup_node && !task.picked_up_at && !task.delivered_at) { result.push_back(task.order_id); }
+        if (task.pickup_node_id == pickup_node && !task.picked_up_at && !task.delivered_at && !task.cancelled_at) { result.push_back(task.order_id); }
     }
     return result;
 }
@@ -300,7 +300,7 @@ void Simulation::write_log(std::ostream& out) const {
     out << "Order results:\n";
     for (const auto& task : deliveries_) {
         out << "  " << task.order_id << " destination=" << task.node_id
-            << " status=" << (task.delivered_at ? (task.late_minutes > 0 ? "late" : "delivered") : (task.loaded ? "loaded" : "awaiting_pickup"))
+            << " status=" << (task.cancelled_at ? "cancelled" : task.delivered_at ? (task.late_minutes > 0 ? "late" : "delivered") : (task.loaded ? "loaded" : "awaiting_pickup"))
             << " late_minutes=" << task.late_minutes << " penalty=" << task.penalty_points << '\n';
     }
     out << "Late orders:";
@@ -371,7 +371,7 @@ void Simulation::export_csv(const std::filesystem::path& directory) const {
         if (task.service_start) { deliveries << *task.service_start; } deliveries << ',';
         if (task.delivered_at) { deliveries << *task.delivered_at; }
         deliveries << ',' << task.late_minutes << ',' << task.penalty_points << ','
-                   << (task.delivered_at ? (task.late_minutes > 0 ? "late" : "delivered") : "pending")
+                   << (task.cancelled_at ? "cancelled" : task.delivered_at ? (task.late_minutes > 0 ? "late" : "delivered") : "pending")
                    << ',' << csv(task.pickup_node_id) << ',' << (task.priority == OrderPriority::Urgent ? "urgent" : "normal") << ',';
         if (task.picked_up_at) { deliveries << *task.picked_up_at; }
         deliveries << ',' << csv(task.pickup_node_id) << '\n';

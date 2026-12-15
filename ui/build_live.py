@@ -18,6 +18,7 @@ def main():
     (dist / "app.js").write_text((HERE / "live.js").read_text(encoding="utf-8"), encoding="utf-8")
     (dist / "network_editor.js").write_text((HERE / "network_editor.js").read_text(encoding="utf-8"), encoding="utf-8")
     (dist / "structures.js").write_text((HERE / "structures.js").read_text(encoding="utf-8"), encoding="utf-8")
+    (dist / "fleet_events.js").write_text((HERE / "fleet_events.js").read_text(encoding="utf-8"), encoding="utf-8")
     print(f"Built formal fleet UI and historical replay at {dist}")
 
 

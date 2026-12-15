@@ -1,0 +1,68 @@
+const {chromium}=require(process.env.DEMO_PLAYWRIGHT||'playwright');
+const assert=require('node:assert/strict'),path=require('node:path');
+(async()=>{
+ const browser=await chromium.launch({channel:process.platform==='win32'?'msedge':undefined,headless:true});
+ const page=await browser.newPage({viewport:{width:1440,height:1100}});
+ const errors=[];page.on('pageerror',e=>errors.push(e.message));
+ const call=async(cmd,extra={})=>await(await page.request.post('http://127.0.0.1:8765/api/command',{data:{cmd,...extra}})).json();
+ const settings=(await call('state')).settings;
+ try{
+  const original=await call('configure',{settings:{traffic_enabled:false}});
+  const edge=state=>state.edges.find(e=>e.id==='E010');
+  await page.goto('http://127.0.0.1:8765/');
+  await page.waitForFunction(()=>document.getElementById('connection').textContent.includes('已连接'));
+  const form=page.locator('#incident-form');
+  await form.locator('[name=duration]').fill('2');
+  await form.getByRole('button',{name:'触发事件'}).click();
+  await page.waitForFunction(()=>document.getElementById('map').classList.contains('raining'));
+  let state=await call('state');
+  assert(Math.abs(edge(state).time-edge(original).time*1.5)<1e-9);
+  assert.equal(state.vehicles[0].segment.total,original.vehicles[0].segment.total);
+  await form.locator('[name=kind]').selectOption('accident');
+  await form.locator('[name=road_id]').selectOption('E010');
+  await form.locator('[name=duration]').fill('1');
+  await form.getByRole('button',{name:'触发事件'}).click();
+  await page.waitForFunction(()=>document.querySelectorAll('[data-incident]').length===2);
+  assert(Math.abs(edge(await call('state')).time-edge(original).time*4.5)<1e-9);
+  assert((await page.locator('#map').innerHTML()).includes('道路事故'));
+  await form.getByRole('button',{name:'触发事件'}).click();
+  assert((await page.locator('#incident-result').innerText()).includes('已生效'));
+  assert.equal((await call('state')).incidents.length,2);
+  await page.screenshot({path:path.join(__dirname,'../docs/maps/incidents.png'),fullPage:true});
+  await page.locator('#step').click();
+  await page.waitForFunction(()=>document.querySelector('[data-incident=EV2]').textContent.includes('已到期恢复'));
+  assert(Math.abs(edge(await call('state')).time-edge(original).time*1.5)<1e-9);
+  await page.locator('#step').click();
+  await page.waitForFunction(()=>!document.getElementById('map').classList.contains('raining'));
+  assert.equal(edge(await call('state')).time,edge(original).time);
+  await form.locator('[name=kind]').selectOption('rain');
+  await form.locator('[name=duration]').fill('10');
+  await form.getByRole('button',{name:'触发事件'}).click();
+  await page.locator('[data-end=EV3]').click();
+  await page.waitForFunction(()=>document.querySelector('[data-incident=EV3]').textContent.includes('提前解除'));
+  await page.locator('#reset').click();
+  await page.waitForFunction(()=>document.getElementById('clock').textContent==='08:00:00');
+  const order=page.locator('#order-form');
+  await order.locator('[name=id]').fill('CANCEL-DEMO');
+  await order.locator('[name=warehouse]').selectOption('T02');
+  await order.locator('[name=destination]').selectOption('D18');
+  await order.locator('[name=latest]').fill('12:00');
+  await order.getByRole('button',{name:'提交并自动分配'}).click();
+  const row=page.locator('[data-order=CANCEL-DEMO]');
+  await row.getByRole('button',{name:'取消订单'}).waitFor();
+  const loads=(await call('state')).vehicles.map(v=>v.load);
+  await row.getByRole('button',{name:'取消订单'}).click();
+  await page.waitForFunction(()=>document.querySelector('[data-order=CANCEL-DEMO]').textContent.includes('已取消'));
+  state=await call('state');
+  assert.deepEqual(state.vehicles.map(v=>v.load),loads);
+  assert.equal(state.vehicles.reduce((sum,v)=>sum+v.total_orders,0),3);
+  assert(!state.vehicles.some(v=>v.tasks.some(t=>t.order_id==='CANCEL-DEMO')));
+  assert.equal(await page.locator('[data-cancel]').count(),0);
+  for(const width of [1440,1024,390,320]){
+   await page.setViewportSize({width,height:1100});
+   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'overflow '+width);
+  }
+  assert.deepEqual(errors,[]);
+  console.log('PASS: rain/accident visuals, stacking, automatic expiry, early end, locked edge, actual cancellation, responsive layout');
+ }finally{await call('configure',{settings});await browser.close();}
+})().catch(e=>{console.error(e);process.exit(1)});

@@ -146,3 +146,13 @@ network 返回当前启动基准图 network（schema_version/nodes/edges），�
 inspect 接收 metric（distance/time/cost，默认 distance），可附 network 草稿。没有 network 时查询 FleetSimulation 当前共享图。返回标准实时 state 与 inspection，其中 source 为 live/draft，node_ids 排序，adjacency 按起点分组、出边按终点排序，matrix 按 node_ids 行列排列。矩阵直接调用 Graph::adjacency_matrix，无直接边 null，对角线 0，关闭边保留存储权重。图行与矩阵只读，不更新图版本、路况或缓存。
 
 草稿复用结构和大小校验，允许尚未连通的中间草稿，无需存在 W01。不会执行接单或发布草稿。队列沿用 state.vehicles[].tasks，仍来自当前已应用车队。inspect 允许至多 512 KiB 请求，其他既有上限与来源校验不变。
+
+## 突发事件与取消接口
+
+FleetSimulation::start_incident(kind,duration,road={},multiplier=0) 返回 EV 编号。kind 为 rain/accident，duration 为正且不超过 1440 分钟，默认倍率为 1.5/3，显式倍率允许 [1.2,5]。rain 不接受道路，accident 必须指定非关闭道路。同一范围的相同活动事件拒绝重复，单轮最多 1000 条事件。end_incident(id) 仅解除活动事件，incidents() 只读查询，包含 start/end、multiplier、active、ended_at、end_reason。background_traffic(id) 查询未叠加事件的当前路况。
+
+FleetSimulation::apply_traffic 的参数是绝对背景耗时，内部叠加活动事件并调用原局部修复；随机源针对背景图采样。advance 将事件终止纳入事件循环，同刻先到期解除，再随机更新，再处理到达/出发。当前道路耗时保持锁定。incidents.csv 导出事件历史。
+
+Simulation/FleetSimulation::cancel_order(id,reason) 返回 bool，仅取消尚未取货的已接受订单。DeliveryRecord 增加 cancelled_at，不删除历史数组或重排索引，归属与 ID 仍保留。当前道路/服务锁定后，按原剩余任务顺序用耗时 Dijkstra 重新连接，允许已有窗口风险，取消失败不改变任务/载荷。
+
+HTTP 新增 incident_start（kind/duration，可选 road_id/multiplier）、incident_end（id）、cancel_order（id）。state.incidents 返回事件记录，orders[].cancelled 为取消时刻或 null。取消响应 cancellation 含 accepted/reason。车辆 total_orders 排除已取消记录。手动 traffic 的默认 1.8 倍作用于背景耗时。普通 HTTP 请求上限与来源检查不变。

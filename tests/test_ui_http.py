@@ -83,6 +83,14 @@ class UIHTTPTests(unittest.TestCase):
         self.assertTrue(result["ok"])
         self.assertGreater(result["traffic_version"],before["traffic_version"])
 
+    def test_incident_commands(self):
+        result=self.post({"cmd":"incident_start","kind":"rain","duration":1})
+        self.assertTrue(result["incidents"][0]["active"])
+        ended=self.post({"cmd":"incident_end","id":result["incidents"][0]["id"]})
+        self.assertFalse(ended["incidents"][0]["active"])
+        rejected=self.post({"cmd":"cancel_order","id":"O01"})
+        self.assertFalse(rejected["cancellation"]["accepted"])
+
     def test_network_payload_and_failed_apply(self):
         original=self.post({"cmd":"network"})["network"]
         self.assertGreater(len(json.dumps(original)),8192)

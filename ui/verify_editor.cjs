@@ -64,9 +64,11 @@ const path=require('node:path');
   await page.locator('#ed-restore').click();
   assert.equal(await page.locator('#ed-map [data-node]').count(),31);
   await page.locator('#ed-import').setInputFiles({name:'invalid.json',mimeType:'application/json',buffer:Buffer.from('{}')});
+  await page.waitForFunction(()=>document.getElementById('ed-result').textContent.includes('导入失败'));
   assert((await page.locator('#ed-result').innerText()).includes('导入失败'));
   assert.equal(await page.locator('#ed-map [data-node]').count(),31);
   await page.locator('#ed-import').setInputFiles({name:'network.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(initial))});
+  await page.waitForFunction(()=>document.querySelectorAll('#ed-map [data-node]').length===30);
   assert.equal(await page.locator('#ed-map [data-node]').count(),30);
   for(const width of [1440,1024,390,320]){
    await page.setViewportSize({width,height:1100});

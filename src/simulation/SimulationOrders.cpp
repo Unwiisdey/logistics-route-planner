@@ -90,7 +90,7 @@ OrderPlanningContext Simulation::order_context() const {
         }
     }
     for (std::size_t i = 0; i < orders_.size(); ++i) {
-        if (deliveries_[i].delivered_at || (active_delivery_ && *active_delivery_ == i)) { continue; }
+        if (deliveries_[i].delivered_at || deliveries_[i].cancelled_at || (active_delivery_ && *active_delivery_ == i)) { continue; }
         ctx.orders.push_back(orders_[i]);
         if (deliveries_[i].loaded) { ctx.loaded.insert(orders_[i].id()); }
     }
@@ -168,6 +168,24 @@ InsertionResult Simulation::insert_order(const Order& order) {
     }
     history_.push_back(snapshot());
     return result;
+}
+bool Simulation::cancel_order(const OrderId& id, std::string& reason) {
+    const auto found = std::find_if(deliveries_.begin(), deliveries_.end(), [&](const DeliveryRecord& d) { return d.order_id == id; });
+    if (found == deliveries_.end()) { reason = "unknown order"; return false; }
+    if (found->cancelled_at) { reason = "order already cancelled"; return false; }
+    if (found->picked_up_at || found->loaded || found->delivered_at) { reason = "only orders not yet picked up can be cancelled"; return false; }
+    auto ctx = order_context();
+    ctx.orders.erase(std::remove_if(ctx.orders.begin(), ctx.orders.end(), [&](const Order& o) { return o.id() == id; }), ctx.orders.end());
+    ctx.incumbent.erase(std::remove_if(ctx.incumbent.begin(), ctx.incumbent.end(), [&](const OrderAction& a) { return a.order_id == id; }), ctx.incumbent.end());
+    auto old = remaining_order_route();
+    old.stops.erase(std::remove_if(old.stops.begin(), old.stops.end(), [&](const ScheduledOrderAction& a) { return a.action.order_id == id; }), old.stops.end());
+    const std::set<RoadId> roads(old.roads.begin(), old.roads.end());
+    auto repaired = Replanner::repair(*graph_, ctx, old, roads, &path_cache_);
+    found->cancelled_at = clock_->now();
+    pending_route_ = std::move(repaired.route);
+    record("order_cancelled", id);
+    if (vehicle_.status() == VehicleStatus::Idle) { apply_pending_route(); enter_node(); settle_instant_events(); }
+    history_.push_back(snapshot()); reason = "cancelled before pickup"; return true;
 }
 void Simulation::apply_order_route(OrderRoute route) {
     if (!vehicle_.position().node_id || *vehicle_.position().node_id != route.nodes.front() ||

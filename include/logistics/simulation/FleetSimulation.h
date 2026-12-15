@@ -15,6 +15,15 @@ struct FleetAssignment {
     std::string reason;
     std::vector<NodeId> path;
 };
+struct Incident {
+    std::string id, kind;
+    RoadId road_id;
+    Minutes start, end;
+    double multiplier;
+    bool active{true};
+    std::optional<Minutes> ended_at;
+    std::string end_reason;
+};
 
 // One logical timeline and one mutable road network, independently owned cargo/routes.
 // Discrete-event execution is sequential and deterministic, not one thread per vehicle.
@@ -24,6 +33,11 @@ public:
                     Minutes start = 480, SimulationOptions options = {},
                     RouteStrategy strategy = RouteStrategy::ShortestDistance);
     FleetAssignment insert_order(const Order& order);
+    bool cancel_order(const OrderId& id, std::string& reason);
+    std::string start_incident(const std::string& kind, Minutes duration, const RoadId& road = {}, double multiplier = 0);
+    void end_incident(const std::string& id);
+    const std::vector<Incident>& incidents() const noexcept { return incidents_; }
+    const TrafficUpdate& background_traffic(const RoadId& id) const { return background_.at(id); }
     void enable_traffic(TrafficOptions options = {});
     void apply_traffic(const std::vector<TrafficUpdate>& updates);
     void advance();
@@ -39,6 +53,12 @@ public:
     void write_log(std::ostream& output) const;
     void export_csv(const std::filesystem::path& directory) const;
 private:
+    void publish_traffic(const std::vector<TrafficUpdate>& updates);
+    TrafficUpdate effective(const TrafficUpdate& update, const std::vector<Incident>& incidents) const;
+    void replace_incidents(std::vector<Incident> incidents);
+    void expire_incidents();
+    std::map<RoadId, TrafficUpdate> background_;
+    std::vector<Incident> incidents_;
     std::shared_ptr<Graph> graph_;
     std::shared_ptr<SimClock> clock_;
     std::vector<FleetVehicleSpec> specs_;

@@ -150,7 +150,7 @@ public:
             for (const auto& action : sim.remaining_actions()) {
                 const auto found = std::find_if(sim.deliveries().begin(), sim.deliveries().end(), [&](const DeliveryRecord& d) { return d.order_id == action.order_id; });
                 if (found == sim.deliveries().end()) { throw std::logic_error("unknown task"); }
-                if (found->delivered_at || (action.kind == OrderActionKind::Pickup && found->picked_up_at)) { continue; }
+                if (found->delivered_at || found->cancelled_at || (action.kind == OrderActionKind::Pickup && found->picked_up_at)) { continue; }
                 tasks.push_back(action_json(action, *found));
             }
             if (!f.finished) { tasks.push_back({{"kind", "return"}, {"order_id", nullptr}, {"node_id", spec.warehouse}}); }
@@ -159,11 +159,11 @@ public:
                 orders.push_back({{"id", d.order_id}, {"vehicle_id", spec.id}, {"destination", d.node_id}, {"warehouse", d.pickup_node_id}, {"pickup_node_id", d.pickup_node_id},
                     {"quantity", d.quantity}, {"priority", d.priority == OrderPriority::Urgent ? "urgent" : "normal"}, {"accepted", true},
                     {"window", window}, {"completed", nullable(d.delivered_at)}, {"pickup", nullable(d.picked_up_at)},
-                    {"arrival", nullable(d.arrival)}, {"service", nullable(d.service_start)}, {"late_minutes", d.late_minutes}, {"penalty", d.penalty_points}});
+                    {"arrival", nullable(d.arrival)}, {"service", nullable(d.service_start)}, {"late_minutes", d.late_minutes}, {"penalty", d.penalty_points}, {"cancelled", nullable(d.cancelled_at)}});
             }
             for (const auto& e : sim.events()) {
                 if (e.kind == "arrive") { traversals.push_back(e.detail); }
-                if (e.kind == "pickup" || e.kind == "delivered_on_time" || e.kind == "delivered_late" || e.kind == "returned" || e.kind == "window_risk") {
+                if (e.kind == "pickup" || e.kind == "delivered_on_time" || e.kind == "delivered_late" || e.kind == "returned" || e.kind == "window_risk" || e.kind == "order_cancelled") {
                     events.push_back({{"time", e.state.time}, {"vehicle_id", spec.id}, {"kind", e.kind}, {"detail", e.detail}});
                 }
             }
@@ -183,7 +183,7 @@ public:
                 {"x", f.x}, {"y", f.y}, {"progress", f.progress}, {"remaining", f.remaining_minutes}, {"segment", segment},
                 {"finished", f.finished}, {"completed_at", nullable(sim.completed_at())}, {"next_order", f.next_order}, {"next_arrival", nullable(f.next_arrival)},
                 {"return_eta", nullable(f.estimated_return)}, {"delivered", f.delivered_count}, {"late", f.late_count}, {"penalty", f.penalty_points},
-                {"total_orders", sim.deliveries().size()}, {"future_nodes", f.future_nodes}, {"future_roads", f.future_roads},
+                {"total_orders", std::count_if(sim.deliveries().begin(), sim.deliveries().end(), [](const DeliveryRecord& d) { return !d.cancelled_at; })}, {"future_nodes", f.future_nodes}, {"future_roads", f.future_roads},
                 {"traversals", traversals}, {"tasks", tasks}, {"current_task", tasks.empty() ? json(nullptr) : tasks.front()},
                 {"replan", replan}, {"revision", f.route_revision}});
         }
@@ -196,6 +196,13 @@ public:
         std::map<Minutes, std::size_t> batches;
         for (const auto& c : reference) { if (c.before != c.after) { ++batches[c.at]; } }
         for (const auto& b : batches) { events.push_back({{"time", b.first}, {"vehicle_id", ""}, {"kind", "traffic"}, {"count", b.second}, {"detail", "shared road update"}}); }
+        json incidents = json::array();
+        for (const auto& e : fleet_->incidents()) {
+            incidents.push_back({{"id", e.id}, {"kind", e.kind}, {"road_id", e.road_id}, {"start", e.start}, {"end", e.end},
+                {"multiplier", e.multiplier}, {"active", e.active}, {"ended_at", nullable(e.ended_at)}, {"end_reason", e.end_reason}});
+            events.push_back({{"time", e.start}, {"vehicle_id", ""}, {"kind", "incident_start"}, {"detail", e.id + " " + e.kind + " " + e.road_id}});
+            if (e.ended_at) { events.push_back({{"time", *e.ended_at}, {"vehicle_id", ""}, {"kind", "incident_end"}, {"detail", e.id + " " + e.end_reason}}); }
+        }
         std::stable_sort(events.begin(), events.end(), [](const json& a, const json& b) { return a.at("time").get<double>() > b.at("time").get<double>(); });
         if (events.size() > 240) { events.erase(events.begin() + 240, events.end()); }
         json pickup_points = json::array();
@@ -204,7 +211,7 @@ public:
                 pickup_points.push_back({{"node_id", id}, {"waiting_orders", fleet_->waiting_pickups(id)}});
             }
         }
-        return {{"ok", true}, {"settings", settings_}, {"time", fleet_->clock().now()}, {"finished", fleet_->finished()}, {"nodes", nodes}, {"edges", edges},
+        return {{"ok", true}, {"incidents", incidents}, {"settings", settings_}, {"time", fleet_->clock().now()}, {"finished", fleet_->finished()}, {"nodes", nodes}, {"edges", edges},
             {"vehicles", vehicles}, {"orders", orders}, {"events", events}, {"traffic_version", reference.size()},
             {"app", "logistics-route-planner"}, {"ui_version", 2}, {"demo", false}, {"engine", "C++17 FleetSimulation"},
             {"latest_insertion", latest_insertion_}, {"pickup_points", pickup_points},
@@ -245,6 +252,20 @@ public:
             output["network"] = cmd == "network_apply" ? network() : input.at("network");
             return output;
         }
+        else if (cmd == "incident_start") {
+            fleet_->start_incident(input.at("kind").get<std::string>(), input.at("duration").get<double>(),
+                input.value("road_id", std::string{}), input.value("multiplier", 0.0));
+            latest_insertion_ = nullptr;
+        } else if (cmd == "incident_end") {
+            fleet_->end_incident(input.at("id").get<std::string>());
+            latest_insertion_ = nullptr;
+        } else if (cmd == "cancel_order") {
+            std::string reason;
+            const auto accepted = fleet_->cancel_order(input.at("id").get<std::string>(), reason);
+            auto output = state(); output["cancellation"] = {{"accepted", accepted}, {"reason", reason}};
+            if (accepted) { latest_insertion_ = nullptr; output["latest_insertion"] = nullptr; }
+            return output;
+        }
         else if (cmd == "configure") {
             if (!input.at("settings").is_object()) { throw std::invalid_argument("settings must be an object"); }
             configure(input.at("settings"));
@@ -257,7 +278,7 @@ public:
             const auto road = input.at("road_id").get<std::string>();
             const auto* edge = fleet_->network().find_edge_by_id(road);
             if (!edge) { throw std::invalid_argument("unknown road"); }
-            const auto duration = input.contains("minutes") ? input.at("minutes").get<double>() : edge->time() * 1.8;
+            const auto duration = input.contains("minutes") ? input.at("minutes").get<double>() : fleet_->background_traffic(road).time * 1.8;
             fleet_->apply_traffic({{road, duration, TrafficStatus::Congested}});
         } else if (cmd == "insert") {
             const auto& o = input.at("order");

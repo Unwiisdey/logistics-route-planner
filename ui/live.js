@@ -52,6 +52,7 @@
       const response=await fetch('/api/command',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({cmd,...extra})});
       const result=await response.json();
       if (!response.ok || !result.ok) throw new Error(result.error || '请求失败');
+      if(['incident_start','incident_end'].includes(cmd)||cmd==='cancel_order'&&result.cancellation?.accepted)state.lastChange=null;
       state.data=result; render(); return result;
     } catch(error) {
       stop();
@@ -63,7 +64,7 @@
   async function tick() {
     if (!state.playing) return;
     const result=await command('advance',{minutes:Number($('speed').value)});
-    if (result?.finished) { stop(); notify('两辆车均已空车返仓；仍可提交新订单，或重置再次体验。'); }
+    if (result?.finished && !(result.incidents||[]).some(e=>e.active)) { stop(); notify('两辆车均已空车返仓；仍可提交新订单，或重置再次体验。'); }
     if (state.playing) state.timer=setTimeout(tick,650);
   }
   function initOptions(data) {
@@ -125,6 +126,7 @@
     for(const e of data.edges){
       const r=roadPath(e);
       out+=`<path class="road-hit" data-road="${esc(e.id)}" d="${r.d}"><title>${esc(e.id)} · ${esc(e.from_id)} → ${esc(e.to_id)} · 当前 ${e.time.toFixed(2)} 分钟</title></path>`;
+      if((data.incidents||[]).some(i=>i.active&&i.kind==='accident'&&i.road_id===e.id))out+=`<text x="${r.mid.x}" y="${r.mid.y-10}" text-anchor="middle" font-size="16" fill="#b64040">⚠<title>道路事故</title></text>`;
       if(state.weights!=='none')out+=`<text x="${r.mid.x}" y="${r.mid.y}" text-anchor="middle" font-size="9" fill="${e.traffic_status==='congested'?'#b85d64':'#6d8498'}" style="paint-order:stroke;stroke:#f8fafc;stroke-width:3px;pointer-events:none">${state.weights==='time'?e.time.toFixed(1):e.distance.toFixed(1)}</text>`;
     }
     for(const n of data.nodes){const a=p(n),special=n.type!=='delivery_point';
@@ -151,6 +153,7 @@
     $('orders').innerHTML=data.orders.map(o=>{
       let status='待取货',cls='';
       if(!o.accepted){status='已拒绝';cls='reject';}
+      else if(o.cancelled!=null){status='已取消';cls='reject';}
       else if(o.completed!==null){status=o.late_minutes>0?'超时完成':'已完成';cls=o.late_minutes>0?'late':'done';}
       else if(o.service!==null){status=o.late_minutes>0?'超时卸货':'卸货中';cls=o.late_minutes>0?'late':'';}
       else if(o.arrival!==null){status='等待窗口';}
@@ -159,10 +162,11 @@
     }).join('');
   }
   function renderEvents(data) {
-    const entries=data.events.filter(e=>state.filter==='all'||(state.filter==='order'?['assigned','rejected'].includes(e.kind):state.filter==='traffic'?e.kind==='traffic':e.vehicle_id===state.filter)).slice(0,35);
+    const entries=data.events.filter(e=>state.filter==='all'||(state.filter==='order'?['assigned','rejected','order_cancelled'].includes(e.kind):state.filter==='traffic'?['traffic','incident_start','incident_end'].includes(e.kind):e.vehicle_id===state.filter)).slice(0,35);
     $('events').innerHTML=entries.length?entries.map(e=>{
       const text=e.kind==='assigned'?`分配订单 ${e.order_id} → ${e.vehicle_id}`:e.kind==='rejected'?`拒绝订单 ${e.order_id}`:
-        e.kind==='traffic'?`共享路况更新 · ${e.count} 条道路`:
+        e.kind==='traffic'?`共享路况更新 · ${e.count} 次权重变化`:
+        e.kind==='order_cancelled'?`订单已取消 · ${e.detail}`:e.kind==='incident_start'?`事件开始 · ${e.detail.replace('rain','全城暴雨').replace('accident','道路事故')}`:e.kind==='incident_end'?`事件结束 · ${e.detail.replace('expired','到期恢复').replace('manual','提前解除')}`:
         e.kind==='pickup'?`取货完成 · ${e.detail}`:e.kind.startsWith('delivered')?`配送完成 · ${e.detail}`:
         e.kind==='returned'?'空车返仓，等待新订单':`时间窗口风险 · ${e.detail}`;
       const detail=e.kind==='assigned'?translate(e.detail):e.kind==='rejected'?failureLines(e.detail):e.kind==='traffic'?'两车读取同一批道路权重；当前在途耗时保持锁定。':'';
@@ -192,7 +196,7 @@
       $('fleet-settings-note').textContent=`C++17 双车配送系统 · V01 ${cfg.capacity_v01} kg / V02 ${cfg.capacity_v02} kg · ${cfg.strategy==='cost'?'成本':'距离'}优先`;
     }
     $('clock').textContent=clock(d.time);
-    const delivered=d.vehicles.reduce((s,v)=>s+v.delivered,0),total=d.orders.filter(o=>o.accepted).length;
+    const delivered=d.vehicles.reduce((s,v)=>s+v.delivered,0),total=d.orders.filter(o=>o.accepted&&o.cancelled==null).length;
     $('completed').innerHTML=`${delivered} <small>/ ${total} 单</small>`;
     $('active').innerHTML=`${d.vehicles.filter(v=>!v.finished).length} <small>/ 2 辆</small>`;
     $('congested').innerHTML=`${d.edges.filter(e=>e.traffic_status==='congested').length} <small>条</small>`;
@@ -202,7 +206,7 @@
     $('network-count').textContent=`${d.nodes.length} 个节点 · ${d.edges.length} 条有向道路`;
     $('pickup-points').textContent='中转站待取：'+(d.pickup_points||[]).map(p=>`${p.node_id} ${p.waiting_orders.length} 单`).join(' · ');
     if(!state.timesDirty){form.elements.earliest.value=hm(d.time);form.elements.latest.value=hm(d.time+60);}
-    renderVehicles(d);draw(d);renderRoad(d);renderOrders(d);renderEvents(d);renderReplan(d);
+    renderVehicles(d);draw(d);renderRoad(d);renderOrders(d);renderEvents(d);renderReplan(d);window.fleetEvents?.render(d);
     document.querySelectorAll('[data-focus]').forEach(b=>{b.classList.toggle('selected',b.dataset.focus===state.focus);b.setAttribute('aria-pressed',String(b.dataset.focus===state.focus));});
   }
   function focus(id) { state.focus=id;render(); }

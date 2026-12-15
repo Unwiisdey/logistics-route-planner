@@ -12,7 +12,7 @@
     <div class="header-end"><span class="connection" id="connection">正在连接</span><span class="review-badge">正式系统 · 双车调度</span></div>
   </header>
   <div class="review-strip"><span class="review-dot"></span><span>双车配送工作台</span><span class="strip-separator">/</span><span>仓库 / 中转站取货 · 动态插单 · 自动重规划</span></div>
-  <nav class="app-navigation" aria-label="工作台页面"><button id="nav-dispatch" class="selected" aria-current="page">调度台</button><button id="nav-editor">地图编辑</button><button id="nav-structures">数据结构透视</button><span>第 2 阶段 · 数据结构透视</span></nav>
+  <nav class="app-navigation" aria-label="工作台页面"><button id="nav-dispatch" class="selected" aria-current="page">调度台</button><button id="nav-editor">地图编辑</button><button id="nav-structures">数据结构透视</button><span>第 3 阶段 · 突发事件</span></nav>
   <main>
   <div id="dispatch-view">
     <section class="control-bar" aria-label="仿真控制">
@@ -38,6 +38,11 @@
         <div id="settings-result" role="status" aria-live="polite"></div>
       </form>
     </details>
+    <section class="panel incident-panel" aria-label="突发事件控制">
+      <div class="panel-heading"><div><h2>突发事件控制</h2><p class="muted">使用模拟分钟计时，到期自动恢复，也可提前解除。事件叠加不改变当前入边耗时。</p></div><span id="weather-label">晴好天气</span></div>
+      <form id="incident-form" class="structure-controls"><label>事件<select name="kind"><option value="rain">全城暴雨 · 耗时 ×1.5</option><option value="accident">道路事故 · 耗时 ×3</option></select></label><label id="incident-road-label" hidden>事故道路<select name="road_id" id="incident-road"></select></label><label>持续 / 模拟分钟<input name="duration" type="number" min="0.1" max="1440" step="any" value="10" required></label><button type="submit" class="primary">触发事件</button></form>
+      <div id="incident-result" role="status" aria-live="polite"></div><div id="incident-list"></div><p class="muted">客户取消请在下方订单表操作，仅限尚未取货的订单。事故影响所选单向道路，不封路。</p>
+    </section>
     <section class="metrics" aria-label="车队概览">
       <article><span class="caption">配送完成</span><strong id="completed">0 <small>/ 3 单</small></strong><span class="metric-note">两辆车合计</span></article>
       <article><span class="caption">执行任务车辆</span><strong id="active">2 <small>/ 2 辆</small></strong><span class="metric-note">独立载重与任务</span></article>
@@ -111,4 +116,5 @@
 <script src="app.js"></script>
 <script src="network_editor.js"></script>
 <script src="structures.js"></script>
+<script src="fleet_events.js"></script>
 </body></html>

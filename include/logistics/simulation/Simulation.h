@@ -34,6 +34,7 @@ struct DeliveryRecord {
     OrderPriority priority{OrderPriority::Normal};
     bool loaded{true};
     std::optional<Minutes> picked_up_at;
+    std::optional<Minutes> cancelled_at;
 };
 struct SimulationSnapshot {
     Minutes time{0.0};
@@ -102,6 +103,7 @@ public:
     Simulation& operator=(Simulation&&) noexcept = default;
     InsertionResult preview_order(const Order& order) const;
     InsertionResult insert_order(const Order& order);
+    bool cancel_order(const OrderId& id, std::string& reason);
     void enable_traffic(TrafficOptions options = {});
     void apply_traffic(const std::vector<TrafficUpdate>& updates);
     const Graph& network() const noexcept { return *graph_; }
