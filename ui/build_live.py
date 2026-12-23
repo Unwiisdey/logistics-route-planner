@@ -19,6 +19,7 @@ def main():
     (dist / "network_editor.js").write_text((HERE / "network_editor.js").read_text(encoding="utf-8"), encoding="utf-8")
     (dist / "structures.js").write_text((HERE / "structures.js").read_text(encoding="utf-8"), encoding="utf-8")
     (dist / "fleet_events.js").write_text((HERE / "fleet_events.js").read_text(encoding="utf-8"), encoding="utf-8")
+    (dist / "dijkstra_demo.js").write_text((HERE / "dijkstra_demo.js").read_text(encoding="utf-8"), encoding="utf-8")
     for asset in ("customer.html", "customer.css", "customer.js"):
         (dist / asset).write_text((HERE / asset).read_text(encoding="utf-8"), encoding="utf-8")
     print(f"Built formal fleet UI and historical replay at {dist}")

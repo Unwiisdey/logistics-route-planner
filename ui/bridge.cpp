@@ -243,6 +243,34 @@ public:
                 {"orders", orders}, {"vehicles", vehicles}, {"mode", "local-demo"}};
         }
         if (cmd == "reset") { reset(); }
+        else if (cmd == "dijkstra_trace") {
+            const auto graph = input.contains("network") ? read_editor_network(input.at("network"), false) : fleet_->network();
+            if (graph.node_count() > 80 || graph.edge_count() > 400) { throw std::invalid_argument("单步演示支持至多 80 节点 / 400 道路，请使用较小的路网草稿"); }
+            const auto metric = input.value("metric", std::string("distance"));
+            if (metric != "distance" && metric != "time" && metric != "cost") { throw std::invalid_argument("invalid trace metric"); }
+            const auto source = input.at("source").get<std::string>(), target = input.at("target").get<std::string>();
+            const auto trace = Dijkstra::trace(graph, source, target, metric == "distance" ? WeightMetric::Distance : metric == "time" ? WeightMetric::Time : WeightMetric::Cost);
+            json nodes = json::array(), edges = json::array(), events = json::array();
+            std::vector<NodeId> ids;
+            for (const auto& entry : graph.nodes()) { ids.push_back(entry.first); }
+            std::sort(ids.begin(), ids.end());
+            for (const auto& id : ids) {
+                const auto& node = *graph.find_node(id);
+                nodes.push_back({{"id", id}, {"type", to_string(node.type())}, {"x", node.x()}, {"y", node.y()}});
+                for (const auto& edge : graph.outgoing_edges(id)) {
+                    edges.push_back({{"id", edge.id()}, {"from_id", edge.from_id()}, {"to_id", edge.to_id()},
+                        {"distance", edge.distance()}, {"time", edge.time()}, {"cost", edge.cost()}, {"traffic_status", to_string(edge.traffic_status())}});
+                }
+            }
+            for (const auto& e : trace.events) {
+                events.push_back({{"kind", e.kind}, {"node", e.node}, {"from", e.from}, {"road", e.road}, {"value", nullable(e.value)}, {"previous", nullable(e.previous)}});
+            }
+            return {{"ok", true}, {"trace", {{"source", source}, {"target", target}, {"metric", metric},
+                {"source_kind", input.contains("network") ? "draft" : "live"}, {"snapshot_time", fleet_->clock().now()},
+                {"nodes", nodes}, {"edges", edges}, {"events", events}, {"result", {{"reachable", trace.result.reachable},
+                {"nodes", trace.result.node_sequence}, {"roads", trace.result.road_sequence}, {"distance", trace.result.total_distance_km},
+                {"time", trace.result.total_travel_minutes}, {"cost", trace.result.total_cost_yuan}}}}}};
+        }
         else if (cmd == "inspect") {
             const auto metric = input.value("metric", std::string("distance"));
             if (metric != "distance" && metric != "time" && metric != "cost") { throw std::invalid_argument("invalid inspection metric"); }

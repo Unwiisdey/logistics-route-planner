@@ -165,4 +165,14 @@ client_insert 接收 order，字段为 pickup_node_id（兼容 warehouse）、de
 
 新增 accepted orders[].source/submitted_at/estimated_service，source 为 customer/dispatch，客户提交时间由核心记录。Simulation::estimated_service(id) 查询当前有效计划中的预计服务开始时刻，优先待激活路径，对等待/卸货锁定服务使用实际阶段时刻，已完成或取消返回 null。未知 ID 与内部 order_index 查询一样抛出异常。
 
-run_id 每次成功重新开始递增，失败检查不递增，来源表随新一轮清除。当前客户 ID 仅在本轮唯一。客户端及调度端自动轮询为只读查询，不改变时钟。原命令普通请求上限 8192 字节，本次同时修正事件/取消命令原先误列入大请求白名单的问题，只有网络校验/应用及 inspect 允许 512 KiB。
+run_id 每次成功重新开始递增，失败检查不递增，来源表随新一轮清除。当前客户 ID 仅在本轮唯一。客户端及调度端自动轮询为只读查询，不改变时钟。普通请求上限 8192 字节，网络校验/应用、inspect 及下述 dijkstra_trace 允许 512 KiB；事件/取消命令不在大请求白名单中。
+
+## Dijkstra 过程记录
+
+`Dijkstra::trace(graph,source,target,metric=Distance)` 返回 `DijkstraTrace`，含 `vector<DijkstraEvent> events` 和 `PathResult result`。与普通点对点查询调用同一 search，仍按权重和节点 ID 确定队列顺序，出边按终点排序，目标确定后提前结束。只有 trace 调用保存事件，不复制每步堆或距离表。
+
+事件字段为 kind、node、from、road、value、previous；后两项为 optional<double>。initialize 初始化起点；pop 取出实际最小候选；skip 跳过过期候选；settle 确定最短值；check 检查边；relax 严格改进并入堆；keep 保持原值；overflow 跳过超出数值范围的累计权重；finish / unreachable 结束。check/relax/keep 的 node 是边终点，from 是起点，value 为候选累计值，previous 为更新前最短值。空值为 null，不传 JSON Infinity。
+
+HTTP `dijkstra_trace` 接收 source、target、metric（distance/time/cost，默认 distance），可附 network 草稿。返回 `{ok:true,trace:{source,target,metric,source_kind,snapshot_time,nodes,edges,events,result}}`，不返回／修改完整车队状态。snapshot_time 为捕获时的模拟分钟；nodes 按 C++ 字符串顺序排列，前端同值候选按此顺序排列。result 含 reachable、nodes、roads、distance、time、cost。
+
+草稿复用配置校验，允许断开和无 W01；演示额外限制 80 节点／400 道路，请求允许 512 KiB，其他命令上限及来源规则不变。关闭边保留在快照中但不搜索。未到达的最短值在前端显示 ∞，不是永久不可达结论；目标提前确定时，其他未确定值可能仍为暂定值。trace 和 UI 播放不更新图版本、缓存、订单、车辆或时钟；重新请求才读取新路况。

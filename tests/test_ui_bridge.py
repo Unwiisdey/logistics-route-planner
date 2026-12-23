@@ -16,6 +16,28 @@ class BridgeTests(unittest.TestCase):
         line=self.process.stdout.readline()
         if not line: raise RuntimeError(self.process.stderr.read())
         return json.loads(line)
+    def test_dijkstra_trace_snapshot_and_validation(self):
+        before=self.call(cmd='state')
+        for metric in ['distance','time','cost']:
+            trace=self.call(cmd='dijkstra_trace',source='W01',target='D18',metric=metric)['trace']
+            self.assertTrue(trace['result']['reachable'])
+            self.assertEqual(trace['events'][0]['kind'],'initialize')
+            self.assertEqual(trace['events'][-1]['kind'],'finish')
+            edges={e['id']:e for e in trace['edges']}
+            for field,total in [('distance','distance'),('time','time'),('cost','cost')]:
+                self.assertAlmostEqual(sum(edges[r][field] for r in trace['result']['roads']),trace['result'][total])
+            self.assertEqual(self.call(cmd='state'),before)
+        old=self.call(cmd='dijkstra_trace',source='W01',target='D18')['trace']
+        self.call(cmd='traffic',road_id='E010')
+        new=self.call(cmd='dijkstra_trace',source='W01',target='D18')['trace']
+        a=next(e for e in old['edges'] if e['id']=='E010')
+        b=next(e for e in new['edges'] if e['id']=='E010')
+        self.assertAlmostEqual(b['time'],a['time']*1.8)
+        before=self.call(cmd='state')
+        for extra in [dict(source='absent',target='D18'),dict(source='W01',target='absent'),dict(source='W01',target='D18',metric='bad')]:
+            self.assertFalse(self.call(cmd='dijkstra_trace',**extra)['ok'])
+            self.assertEqual(self.call(cmd='state'),before)
+
     def test_settings_transaction_and_reset(self):
         before = self.call(cmd='state')
         for cfg in [dict(capacity_v01=1,capacity_v02=1),dict(start_time=1439),dict(seed=-1),dict(seed=1.5),dict(strategy='invalid'),dict(traffic_interval_seconds=0),dict(traffic_fraction_percent=0)]:

@@ -50,6 +50,27 @@ class UIHTTPTests(unittest.TestCase):
         with urlopen(request, timeout=10) as response:
             return json.load(response)
 
+    def test_trace_large_draft_and_limits(self):
+        before=self.post({'cmd':'state'})
+        network={'schema_version':1,'nodes':[dict(id=f'NODE_{i:03}_DEMONSTRATION',type='transfer_station',x=i,y=i,demand=0,time_window=None) for i in range(80)],'edges':[]}
+        body={'cmd':'dijkstra_trace','source':network['nodes'][0]['id'],'target':network['nodes'][1]['id'],'network':network}
+        self.assertGreater(len(json.dumps(body).encode()),8192)
+        response=self.post(body)
+        self.assertTrue(response['ok'])
+        self.assertFalse(response['trace']['result']['reachable'])
+        self.assertEqual(response['trace']['source_kind'],'draft')
+        network['nodes'].append(dict(network['nodes'][0],id='EXCESS'))
+        self.assertFalse(self.post(body)['ok'])
+        network['nodes'].pop()
+        for a in network['nodes']:
+            for b in network['nodes']:
+                if a['id']!=b['id'] and len(network['edges'])<401:
+                    network['edges'].append(dict(id='E'+str(len(network['edges'])),from_id=a['id'],to_id=b['id'],distance=0,time=0,cost=0,traffic_status='clear'))
+        self.assertFalse(self.post(body)['ok'])
+        self.assertEqual(self.post({'cmd':'state'}),before)
+        with urlopen(self.url+'/dijkstra_demo.js',timeout=5) as response:
+            self.assertIn('dijkstra_trace',response.read().decode())
+
     def test_formal_page_and_identity(self):
         with urlopen(self.url+"/", timeout=5) as response:
             html = response.read().decode("utf-8")

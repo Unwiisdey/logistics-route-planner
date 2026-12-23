@@ -102,6 +102,8 @@
     </div>
   </section>
   <section id="structures-view" hidden aria-label="数据结构透视">
+    <div class="structure-mode-tabs" role="group" aria-label="透视模式"><button id="ds-overview-tab" class="selected" aria-pressed="true">图结构与任务队列</button><button id="ds-dijkstra-tab" aria-pressed="false">Dijkstra 单步演示</button></div>
+    <div id="ds-overview">
     <div class="panel editor-toolbar"><div><h2>数据结构透视</h2><p class="muted">点击地图节点查看出边，点击道路或矩阵单元格双向联动。数据由 C++ 图接口生成。</p></div>
       <div class="structure-controls"><label>数据来源<select id="ds-source"><option value="live">当前运行路网</option><option value="draft">地图编辑草稿（未应用）</option></select></label><label>权重<select id="ds-metric"><option value="distance">距离 / km</option><option value="time">耗时 / 分钟</option><option value="cost">费用 / 元</option></select></label><label>选中节点<select id="ds-node"></select></label><button id="ds-refresh">刷新数据</button><button id="ds-step">推进 1 分钟并刷新</button></div>
     </div>
@@ -110,6 +112,13 @@
       <section class="panel editor-properties"><h2>邻接表</h2><p class="muted">Graph 的哈希表按起点分组，每组用 vector 保存出边。此处按编号排序展示。</p><div id="ds-list" class="adjacency-list"></div></section></div>
     <section class="panel matrix-panel"><div class="panel-heading"><h2>邻接矩阵</h2><label><input id="ds-all" type="checkbox"> 展示全部节点</label></div><p class="muted">行是起点，列是终点。— 表示无直接边，0 可以是真实零权边，对角线为 0。关闭道路保留存储权重，但不参与最短路。大图默认展示选中节点及相邻节点，最多 12 个。</p><div id="ds-matrix" class="matrix-scroll"></div></section>
     <section class="panel queue-panel"><div class="panel-heading"><h2>双车任务队列</h2><span id="ds-clock" class="muted"></span></div><p class="muted">实时显示当前服务和待执行任务，返仓单独标记。任务完成后队首更新，新订单接受后更新取送顺序。</p><div id="ds-queues" class="queue-grid"></div></section>
+    </div>
+    <section id="dijkstra-demo" hidden aria-label="Dijkstra 单步演示">
+      <div class="panel editor-toolbar"><div><h2>Dijkstra 单步演示</h2><p class="muted">C++ 真实搜索过程记录，演示不推进模拟时钟。重新开始读取最新路网，下一步仅播放当前快照。</p></div><div class="structure-controls"><label>路网来源<select id="dj-source-kind"><option value="live">当前运行路网</option><option value="draft">地图编辑草稿</option></select></label><label>起点<select id="dj-source"></select></label><label>终点<select id="dj-target"></select></label><label>权重<select id="dj-metric"><option value="distance">距离 / km</option><option value="time">耗时 / 分钟</option><option value="cost">费用 / 元</option></select></label><button id="dj-start" class="primary">开始 / 重新开始</button><button id="dj-next" disabled>下一步</button></div></div>
+      <div id="dj-message" class="notice" role="status" aria-live="polite">选择起点、终点和权重后开始演示。</div>
+      <div class="structures-workspace"><section class="panel editor-canvas-panel"><div class="panel-heading"><h2>搜索过程</h2><span id="dj-progress" class="muted"></span></div><div id="dj-map"></div><p class="muted">橙色为当前节点／检查道路，绿色为已确定节点，蓝色为最终路径，虚线为关闭道路。</p><div id="dj-result"></div></section><section class="panel editor-properties"><h2>最小堆候选列表</h2><p class="muted">按实际出队顺序排列，每项为节点和累计权重。重复候选保留，过期项标记后跳过。</p><ol id="dj-queue"></ol><div id="dj-last-pop" class="muted"></div></section></div>
+      <section class="panel matrix-panel"><h2>距离与前驱表</h2><p class="muted">∞ 表示尚不可达。未确定的值仍可能更新，目标确定后即可结束，不保证其他节点都已确定。</p><div class="table-scroll"><table><thead><tr><th>节点</th><th>当前最短值</th><th>前驱节点</th><th>前驱道路</th><th>状态</th></tr></thead><tbody id="dj-table"></tbody></table></div></section>
+    </section>
   </section>
   </main>
 </div>
@@ -117,4 +126,5 @@
 <script src="network_editor.js"></script>
 <script src="structures.js"></script>
 <script src="fleet_events.js"></script>
+<script src="dijkstra_demo.js"></script>
 </body></html>
