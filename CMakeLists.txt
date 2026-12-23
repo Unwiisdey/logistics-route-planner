@@ -48,6 +48,17 @@ endfunction()
 logistics_warnings(logistics_core)
 logistics_warnings(logistics_app)
 
+# Phase 1: validate the handwritten structures independently of the running fleet.
+add_library(logistics_structures STATIC
+    src/structures/IdList.cpp
+    src/structures/IdIndex.cpp
+    src/structures/IdSet.cpp
+    src/structures/MinHeap.cpp
+    src/structures/TaskDeque.cpp
+)
+target_include_directories(logistics_structures PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
+logistics_warnings(logistics_structures)
+
 option(LOGISTICS_BUILD_UI "Build the local web UI bridge" ON)
 if(LOGISTICS_BUILD_UI)
     add_executable(logistics_ui_bridge ui/bridge.cpp)

@@ -1,3 +1,10 @@
+add_executable(structures_tests structures_tests.cpp)
+target_link_libraries(structures_tests PRIVATE logistics_structures)
+logistics_warnings(structures_tests)
+foreach(case list collisions rehash sorted_ids heap_order ring ownership boundaries)
+    add_test(NAME structures.${case} COMMAND structures_tests ${case})
+endforeach()
+
 add_executable(graph_tests graph_tests.cpp)
 target_link_libraries(graph_tests PRIVATE logistics_core)
 logistics_warnings(graph_tests)

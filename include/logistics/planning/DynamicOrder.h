@@ -1,14 +1,10 @@
 #pragma once
+#include "logistics/model/OrderAction.h"
 #include "logistics/planning/Planner.h"
 #include "logistics/planning/ShortestPathCache.h"
 #include <set>
 
 namespace logistics {
-enum class OrderActionKind { Pickup, Delivery };
-struct OrderAction {
-    OrderId order_id;
-    OrderActionKind kind{OrderActionKind::Delivery};
-};
 struct ScheduledOrderAction {
     OrderAction action;
     std::size_t node_index{0};
