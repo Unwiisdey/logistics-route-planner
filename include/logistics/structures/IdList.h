@@ -26,6 +26,8 @@ public:
     const std::string& back() const { return at(size_ - 1); }
     bool operator==(const IdList& other) const noexcept;
     bool operator!=(const IdList& other) const noexcept { return !(*this == other); }
+    bool contains(const std::string& id) const noexcept;
+    void append(const IdList& other, std::size_t first = 0);
     void reverse() noexcept;
     void push_back(std::string id);
     void insert(std::size_t index, std::string id);

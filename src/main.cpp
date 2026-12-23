@@ -1,10 +1,10 @@
+#include "logistics/detail/checked_math.hpp"
 #include "logistics/config/ConfigLoader.h"
 #include "logistics/config/OrderConfigLoader.h"
 #include "logistics/planning/Planner.h"
 #include "logistics/visualization/Visualizer.h"
 #include "logistics/simulation/Simulation.h"
 #include "logistics/simulation/FleetSimulation.h"
-#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <filesystem>
@@ -13,7 +13,6 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
-#include <vector>
 
 namespace {
 double parse_number(const std::string& text, const std::string& option) {
@@ -205,12 +204,13 @@ int main(int argc, char* argv[]) {
         if (check_size) { std::cout << "Course size requirements: PASS\n"; }
         if (plan_enabled) {
             if (request.warehouse_id.empty()) {
-                std::vector<logistics::NodeId> warehouses;
                 for (const auto& entry : graph.nodes()) {
-                    if (entry.second.type() == logistics::NodeType::Warehouse) { warehouses.push_back(entry.first); }
+                    if (entry.second.type() == logistics::NodeType::Warehouse &&
+                        (request.warehouse_id.empty() || entry.first < request.warehouse_id)) {
+                        request.warehouse_id = entry.first;
+                    }
                 }
-                if (warehouses.empty()) { throw std::invalid_argument("network has no warehouse"); }
-                request.warehouse_id = *std::min_element(warehouses.begin(), warehouses.end());
+                if (request.warehouse_id.empty()) { throw std::invalid_argument("network has no warehouse"); }
             }
             if (hard_windows) {
                 logistics::OrderScenario scenario;
@@ -224,7 +224,7 @@ int main(int argc, char* argv[]) {
                     if (basic.status != logistics::PlanStatus::Feasible) { throw std::invalid_argument(basic.diagnostic); }
                     for (const auto& id : basic.requested_delivery_node_ids) {
                         const auto* node = graph.find_node(id);
-                        scenario.initial_orders.emplace_back("order:" + id, request.warehouse_id, id, node->demand(), node->time_window());
+                        scenario.initial_orders.push_back(logistics::Order("order:" + id, request.warehouse_id, id, node->demand(), node->time_window()));
                     }
                 }
                 for (const auto& order : scenario.dynamic_orders) {
@@ -244,7 +244,7 @@ int main(int argc, char* argv[]) {
                         double delta = simulation.step_minutes;
                         if (next < scenario.dynamic_orders.size()) {
                             delta = fleet.finished() ? scenario.dynamic_orders[next].release_time() - fleet.clock().now()
-                                                    : std::min(delta, scenario.dynamic_orders[next].release_time() - fleet.clock().now());
+                                                    : logistics::detail::smaller(delta, scenario.dynamic_orders[next].release_time() - fleet.clock().now());
                         }
                         fleet.advance(delta);
                     }
@@ -267,7 +267,7 @@ int main(int argc, char* argv[]) {
                     else {
                         double delta = simulation.step_minutes;
                         if (next_order < scenario.dynamic_orders.size()) {
-                            delta = std::min(delta, scenario.dynamic_orders[next_order].release_time() - run.clock().now());
+                            delta = logistics::detail::smaller(delta, scenario.dynamic_orders[next_order].release_time() - run.clock().now());
                         }
                         run.advance(delta);
                     }

@@ -12,8 +12,14 @@ add_library(logistics_core STATIC
     src/model/Vehicle.cpp
     src/model/TimeWindow.cpp
     src/model/Order.cpp
+    src/model/OrderList.cpp
+    src/planning/OrderSequence.cpp
+    src/traffic/TrafficBatch.cpp
+    src/simulation/SimulationRecords.cpp
+    src/simulation/FleetRecords.cpp
     src/graph/EdgeList.cpp
     src/graph/Graph.cpp
+    src/config/ConfigJson.cpp
     src/config/ConfigLoader.cpp
     src/config/OrderConfigLoader.cpp
     src/planning/Dijkstra.cpp
@@ -32,7 +38,6 @@ add_library(logistics_core STATIC
 target_include_directories(logistics_core PUBLIC
     "${CMAKE_CURRENT_SOURCE_DIR}/include"
 )
-target_include_directories(logistics_core SYSTEM PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/third_party")
 target_compile_features(logistics_core PUBLIC cxx_std_17)
 
 add_executable(logistics_app src/main.cpp)

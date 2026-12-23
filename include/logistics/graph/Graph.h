@@ -87,6 +87,8 @@ public:
     std::size_t node_count() const noexcept { return index_.size(); }
     std::size_t node_count(NodeType type) const noexcept;
     std::size_t edge_count() const noexcept;
+    // Borrowed road pointers, sorted by ID. Rebuild after any topology changes.
+    std::unique_ptr<const Edge*[]> roads_by_id() const;
     AdjacencyMatrix adjacency_matrix(WeightMetric metric = WeightMetric::Distance) const;
     void print_adjacency_list(std::ostream& output) const;
     void print_adjacency_matrix(std::ostream& output,

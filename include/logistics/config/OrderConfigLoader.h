@@ -2,12 +2,12 @@
 #include "logistics/model/Order.h"
 #include <filesystem>
 #include <iosfwd>
-#include <vector>
+#include "logistics/model/OrderList.h"
 
 namespace logistics {
 struct OrderScenario {
-    std::vector<Order> initial_orders;
-    std::vector<Order> dynamic_orders;  // Stable ordering by release time.
+    OrderList initial_orders;
+    OrderList dynamic_orders;  // Stable ordering by release time.
 };
 class OrderConfigLoader {
 public:

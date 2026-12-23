@@ -23,7 +23,7 @@ Graph network() {
 SimulationOptions options() {
     SimulationOptions result; result.capacity_kg = 10; result.unload_minutes = 2; return result;
 }
-std::vector<Order> orders(double earliest = 0) {
+OrderList orders(double earliest = 0) {
     return {Order("a", "W", "A", 2, TimeWindow{earliest, 50}), Order("b", "W", "B", 2, TimeWindow{0, 60})};
 }
 void finish(Simulation& s, double step = 5) {
@@ -81,13 +81,13 @@ void local_repair() {
     const auto position = sim.snapshot();
     sim.apply_traffic({{"AB", 10, TrafficStatus::Congested}});
     const auto& r = sim.replanning_records().back();
-    check(r.before == std::vector<NodeId>({"A", "B", "W"}), "original remaining route");
-    check(r.after == std::vector<NodeId>({"A", "T", "B", "W"}), "affected leg replaced, faster unrelated BW detour NOT searched");
+    check(r.before == structures::IdList({"A", "B", "W"}), "original remaining route");
+    check(r.after == structures::IdList({"A", "T", "B", "W"}), "affected leg replaced, faster unrelated BW detour NOT searched");
     check(r.searched_legs == 1, "one affected leg search");
     check_near(sim.snapshot().progress, position.progress); check_near(sim.vehicle().segment()->remaining, 3);
     check_near(*sim.snapshot().next_arrival, 4); check_near(*sim.snapshot().estimated_return, 18);
     sim.advance(3); check(sim.snapshot().node_id == "A", "activate at actual anchor");
-    check(sim.route_revisions().back().route.roads == std::vector<RoadId>({"AT", "TB", "BW"}), "retain untouched return");
+    check(sim.route_revisions().back().route.roads == structures::IdList({"AT", "TB", "BW"}), "retain untouched return");
     finish(sim); check_near(sim.clock().now(), 18); check(sim.snapshot().delivered_count == 2, "all delivered");
 }
 void unrelated_and_current() {
@@ -121,7 +121,7 @@ void unavoidable_late() {
     auto g = network(); g.remove_edge("A", "T");
     Simulation sim(g, "W", orders(), 0, options()); sim.advance(1);
     sim.apply_traffic({{"AB", 100.25, TrafficStatus::Congested}});
-    check(sim.replanning_records().back().predicted_late == std::vector<OrderId>{"b"}, "late forecast reported");
+    check(sim.replanning_records().back().predicted_late == structures::IdList{"b"}, "late forecast reported");
     check(!sim.insert_order(DynamicOrder::urgent("new", "W", "A", 1, 1, 200)).accepted, "cannot accept while old deadline fails");
     finish(sim); check(sim.snapshot().late_count == 1, "one late order");
     check_near(sim.deliveries()[1].late_minutes, 46.25);

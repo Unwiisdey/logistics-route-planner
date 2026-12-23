@@ -2,22 +2,15 @@
 #include "logistics/model/OrderAction.h"
 #include "logistics/planning/Planner.h"
 #include "logistics/planning/ShortestPathCache.h"
-#include <set>
-#include <vector>
+#include "logistics/model/OrderList.h"
+#include "logistics/planning/OrderSequence.h"
+#include "logistics/structures/IdSet.h"
 
 namespace logistics {
-struct ScheduledOrderAction {
-    OrderAction action;
-    std::size_t node_index{0};
-    Minutes arrival{0};
-    Minutes service_start{0};
-    Minutes departure{0};
-    double load_after{0};
-};
 struct OrderRoute {
-    std::vector<NodeId> nodes;
-    std::vector<RoadId> roads;
-    std::vector<ScheduledOrderAction> stops;
+    structures::IdList nodes;
+    structures::IdList roads;
+    ScheduledStops stops;
     Minutes start_time{0};
     Minutes finish_time{0};
     double distance{0};
@@ -33,9 +26,9 @@ struct OrderPlanningContext {
     double current_load{0};
     Minutes unload_minutes{0};
     RouteStrategy strategy{RouteStrategy::ShortestDistance};
-    std::vector<Order> orders;                 // Every remaining accepted order.
-    std::set<OrderId> loaded;                  // Cargo physically on vehicle at the anchor.
-    std::vector<OrderAction> incumbent;        // Remaining actions; feasible local moves may reorder them.
+    OrderList orders;                 // Every remaining accepted order.
+    structures::IdSet loaded;                  // Cargo physically on vehicle at the anchor.
+    ActionList incumbent;        // Remaining actions; feasible local moves may reorder them.
 };
 struct InsertionResult {
     bool accepted{false};
@@ -51,7 +44,7 @@ public:
     static Order urgent(OrderId id, NodeId warehouse, NodeId destination, double quantity,
                         Minutes received_at, Minutes deadline_after = 60);
     static InsertionResult evaluate(const Graph& graph, const OrderPlanningContext& context,
-                                    const std::vector<OrderAction>& sequence, ShortestPathCache* cache = nullptr);
+                                    const ActionList& sequence, ShortestPathCache* cache = nullptr);
     static InsertionResult insert(const Graph& graph, const OrderPlanningContext& context, const Order& order,
                                   ShortestPathCache* cache = nullptr);
     static InsertionResult initial(const Graph& graph, OrderPlanningContext context, ShortestPathCache* cache = nullptr);

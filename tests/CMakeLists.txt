@@ -5,6 +5,13 @@ foreach(case list collisions rehash sorted_ids heap_order ring ownership boundar
     add_test(NAME structures.${case} COMMAND structures_tests ${case})
 endforeach()
 
+add_executable(dispatch_tests dispatch_tests.cpp)
+target_link_libraries(dispatch_tests PRIVATE logistics_core)
+logistics_warnings(dispatch_tests)
+foreach(case json_text json_errors stable_release edit_actions traffic_stream cancel_and_replan)
+    add_test(NAME dispatch.${case} COMMAND dispatch_tests ${case})
+endforeach()
+
 add_executable(graph_tests graph_tests.cpp)
 target_link_libraries(graph_tests PRIVATE logistics_core)
 logistics_warnings(graph_tests)

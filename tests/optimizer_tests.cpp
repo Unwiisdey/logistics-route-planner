@@ -16,9 +16,9 @@ void relocation() {
     OrderPlanningContext ctx;
     ctx.start_node = ctx.warehouse = "W"; ctx.capacity = ctx.current_load = 3;
     for (const auto& id : {"A", "B", "C"}) {
-        ctx.orders.emplace_back(id, "W", id, 1, TimeWindow{0, 100}); ctx.loaded.insert(id);
+        ctx.orders.push_back(Order(id, "W", id, 1, TimeWindow{0, 100})); ctx.loaded.insert(id);
     }
-    const std::vector<OrderAction> reverse{{"C", OrderActionKind::Delivery}, {"B", OrderActionKind::Delivery}, {"A", OrderActionKind::Delivery}};
+    const ActionList reverse{{"C", OrderActionKind::Delivery}, {"B", OrderActionKind::Delivery}, {"A", OrderActionKind::Delivery}};
     auto seed = DynamicOrder::evaluate(g, ctx, reverse);
     auto improved = DynamicOrder::improve(g, ctx, seed);
     check(improved.accepted && improved.route.distance < seed.route.distance, "relocation improves directed tour");

@@ -38,7 +38,7 @@ void schema() {
 void physical() {
     Simulation sim(network(),"W",{},480,options());
     check(sim.insert_order(hub()).accepted,"hub pickup accepted");
-    check(sim.waiting_pickups("T")==std::vector<OrderId>{"hub"},"cargo ready, awaiting physical collection");
+    check(sim.waiting_pickups("T")==structures::IdList{"hub"},"cargo ready, awaiting physical collection");
     check_near(sim.vehicle().current_load(),0);
     sim.advance(4); check(!sim.deliveries()[0].picked_up_at,"no remote loading");
     sim.advance(1); check_near(*sim.deliveries()[0].picked_up_at,485);
@@ -78,7 +78,7 @@ void passing() {
 void fleet() {
     FleetSimulation fleet(network(),{{"V01","W",5},{"V02","W",5}},{},480,options());
     const auto a=fleet.insert_order(hub());check(a.accepted && a.vehicle_id=="V01","one selected vehicle");
-    check(fleet.waiting_pickups("T")==std::vector<OrderId>{"hub"},"one pending cargo record across fleet");
+    check(fleet.waiting_pickups("T")==structures::IdList{"hub"},"one pending cargo record across fleet");
     check(!fleet.insert_order(hub()).accepted && fleet.waiting_pickups("T").size()==1,"no second reservation");
     fleet.advance(2);fleet.apply_traffic({{"TA",6,TrafficStatus::Congested}});finish(fleet);
     check(fleet.waiting_pickups("T").empty() && fleet.ownership().at("hub")=="V01","ownership survives congestion and collection");

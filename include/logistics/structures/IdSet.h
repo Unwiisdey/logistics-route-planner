@@ -5,6 +5,10 @@ namespace logistics::structures {
 // Sorted, unique identifiers. Iteration by index is deterministic for route ties.
 class IdSet {
 public:
+    IdSet() = default;
+    IdSet(std::initializer_list<std::string> ids) {
+        for (const auto& id : ids) { insert(id); }
+    }
     std::size_t size() const noexcept { return ids_.size(); }
     bool empty() const noexcept { return ids_.empty(); }
     const std::string& at(std::size_t index) const { return ids_.at(index); }

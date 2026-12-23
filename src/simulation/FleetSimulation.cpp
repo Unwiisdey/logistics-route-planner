@@ -1,13 +1,11 @@
 #include "logistics/simulation/FleetSimulation.h"
 #include "logistics/detail/checked_math.hpp"
-#include <algorithm>
 #include <cmath>
 #include <fstream>
 #include <iomanip>
 #include <limits>
 #include <locale>
 #include <stdexcept>
-#include <tuple>
 #include <utility>
 
 namespace logistics {
@@ -22,9 +20,24 @@ double delivery_start(const OrderRoute& route, const OrderId& id) {
     throw std::logic_error("accepted route omits assigned order");
 }
 bool safe_id(const std::string& id) {
-    return !id.empty() && std::all_of(id.begin(), id.end(), [](unsigned char c) {
-        return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-';
-    });
+    for (unsigned char c : id) {
+        if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+              (c >= '0' && c <= '9') || c == '_' || c == '-')) { return false; }
+    }
+    return !id.empty();
+}
+struct AssignmentRank {
+    double primary, secondary;
+    std::string vehicle;
+    bool operator<(const AssignmentRank& other) const {
+        if (primary != other.primary) { return primary < other.primary; }
+        if (secondary != other.secondary) { return secondary < other.secondary; }
+        return vehicle < other.vehicle;
+    }
+};
+AssignmentRank rank(const Order& order, const OrderRoute& route, double extra, const std::string& id) {
+    if (order.priority() == OrderPriority::Urgent) { return {delivery_start(route, order.id()), extra, id}; }
+    return {extra, route.finish_time, id};
 }
 std::string csv(const std::string& value) {
     std::string out = "\"";
@@ -33,39 +46,39 @@ std::string csv(const std::string& value) {
 }
 }  // namespace
 
-FleetSimulation::FleetSimulation(Graph graph, std::vector<FleetVehicleSpec> vehicles, std::vector<Order> orders,
+FleetSimulation::FleetSimulation(Graph graph, VehicleSpecs vehicles, OrderList orders,
                                  Minutes start, SimulationOptions options, RouteStrategy strategy)
     : graph_(std::make_shared<Graph>(std::move(graph))), clock_(std::make_shared<SimClock>(start, options.step_minutes)),
-      specs_(std::move(vehicles)), options_(std::move(options)), strategy_(strategy) {
+      specs_(std::move(vehicles)), options_(std::move(options)), strategy_(strategy), vehicles_(specs_.size()) {
     if (specs_.empty()) { throw std::invalid_argument("fleet requires at least one vehicle"); }
-    for (const auto& entry : graph_->nodes()) {
-        for (const auto& e : graph_->outgoing_edges(entry.first)) { background_.emplace(e.id(), TrafficUpdate{e.id(), e.time(), e.traffic_status()}); }
+    const auto roads = graph_->roads_by_id();
+    const auto count = graph_->edge_count();
+    for (std::size_t i = 0; i < count; ++i) {
+        const auto& edge = *roads[i];
+        road_index_.insert(edge.id(), i);
+        background_.push_back({edge.id(), edge.time(), edge.traffic_status()});
     }
-    std::set<std::string> ids;
+    structures::IdSet ids;
     for (const auto& spec : specs_) {
         const auto* warehouse = graph_->find_node(spec.warehouse);
-        if (!safe_id(spec.id) || !ids.insert(spec.id).second || !warehouse || warehouse->type() != NodeType::Warehouse ||
+        if (!safe_id(spec.id) || !ids.insert(spec.id) || !warehouse || warehouse->type() != NodeType::Warehouse ||
             !std::isfinite(spec.capacity_kg) || spec.capacity_kg < 0) {
             throw std::invalid_argument("invalid/duplicate fleet vehicle, warehouse or capacity");
         }
     }
-    std::set<OrderId> order_ids;
+    structures::IdSet order_ids;
     for (const auto& order : orders) {
-        if (!order_ids.insert(order.id()).second) { throw std::invalid_argument("duplicate initial order ID"); }
+        if (!order_ids.insert(order.id())) { throw std::invalid_argument("duplicate initial order ID"); }
         if (order.release_time() > start) { throw std::invalid_argument("initial order has not been released"); }
     }
     // Urgency, then deadline, then ID: no input-container iteration-order dependence.
-    std::sort(orders.begin(), orders.end(), [](const Order& a, const Order& b) {
-        if (a.priority() != b.priority()) { return a.priority() == OrderPriority::Urgent; }
-        const auto deadline = [](const Order& o) { return o.time_window() ? o.time_window()->latest : std::numeric_limits<double>::infinity(); };
-        return std::make_pair(deadline(a), a.id()) < std::make_pair(deadline(b), b.id());
-    });
-    std::vector<std::vector<Order>> allocated(specs_.size());
-    std::vector<OrderRoute> plans(specs_.size());
+    orders.sort_for_dispatch();
+    auto allocated = std::make_unique<OrderList[]>(specs_.size());
+    auto plans = std::make_unique<OrderRoute[]>(specs_.size());
     for (const auto& order : orders) {
         std::optional<std::size_t> selected;
         InsertionResult best;
-        std::tuple<double, double, std::string> best_key;
+        AssignmentRank best_key{};
         std::string failures;
         for (std::size_t i = 0; i < specs_.size(); ++i) {
             if (order.pickup_node_id() != specs_[i].warehouse) { failures += specs_[i].id + ": initial cargo at a different warehouse; "; continue; }
@@ -79,20 +92,19 @@ FleetSimulation::FleetSimulation(Graph graph, std::vector<FleetVehicleSpec> vehi
             auto candidate = DynamicOrder::initial(*graph_, ctx, &cache);
             if (!candidate.accepted) { failures += specs_[i].id + ": " + candidate.reason + "; "; continue; }
             const auto extra = score(candidate.route, strategy_) - score(plans[i], strategy_);
-            const auto key = std::make_tuple(order.priority() == OrderPriority::Urgent ? delivery_start(candidate.route, order.id()) : extra,
-                                             order.priority() == OrderPriority::Urgent ? extra : candidate.route.finish_time, specs_[i].id);
+            const auto key = rank(order, candidate.route, extra, specs_[i].id);
             if (!selected || key < best_key) { selected = i; best_key = key; best = std::move(candidate); }
         }
         if (selected) {
             allocated[*selected].push_back(order); plans[*selected] = best.route;
-            ownership_.emplace(order.id(), specs_[*selected].id);
+            ownership_.assign(order.id(), specs_[*selected].id);
             assignments_.push_back({start, order.id(), specs_[*selected].id, true, "initial assignment: " + best.reason, best.route.nodes});
         } else { assignments_.push_back({start, order.id(), std::nullopt, false, failures, {}}); }
     }
     for (std::size_t i = 0; i < specs_.size(); ++i) {
         auto vehicle_options = options_; vehicle_options.vehicle_id = specs_[i].id; vehicle_options.capacity_kg = specs_[i].capacity_kg;
-        vehicles_.emplace_back(new Simulation(graph_, clock_, specs_[i].warehouse, std::move(allocated[i]), vehicle_options, strategy_));
-        vehicles_.back()->prepare_traffic();  // Expose remaining paths even before traffic is enabled.
+        vehicles_[i].reset(new Simulation(graph_, clock_, specs_[i].warehouse, std::move(allocated[i]), vehicle_options, strategy_));
+        vehicles_[i]->prepare_traffic();  // Expose remaining paths even before traffic is enabled.
     }
 }
 const Simulation& FleetSimulation::vehicle(const std::string& id) const {
@@ -100,21 +112,21 @@ const Simulation& FleetSimulation::vehicle(const std::string& id) const {
     throw std::invalid_argument("unknown fleet vehicle: " + id);
 }
 bool FleetSimulation::finished() const noexcept {
-    return std::all_of(vehicles_.begin(), vehicles_.end(), [](const auto& vehicle) { return vehicle->finished(); });
+    for (const auto& vehicle : vehicles_) { if (!vehicle->finished()) { return false; } }
+    return true;
 }
 FleetAssignment FleetSimulation::insert_order(const Order& order) {
     FleetAssignment assignment{clock_->now(), order.id(), std::nullopt, false, "", {}};
-    if (ownership_.count(order.id())) { assignment.reason = "duplicate assigned order ID (including completed orders)"; }
+    if (ownership_.find(order.id())) { assignment.reason = "duplicate assigned order ID (including completed orders)"; }
     else {
         std::optional<std::size_t> selected;
-        std::tuple<double, double, std::string> best_key;
-        for (std::size_t i = 0; i < vehicles_.size(); ++i) {
+        AssignmentRank best_key{};
+        for (std::size_t i = 0; i < specs_.size(); ++i) {
             const auto& vehicle = *vehicles_[i];
             const auto candidate = vehicle.preview_order(order);
             if (!candidate.accepted) { assignment.reason += specs_[i].id + ": " + candidate.reason + "; "; continue; }
             const auto extra = score(candidate.route, strategy_) - score(vehicle.remaining_order_route(), strategy_);
-            const auto key = std::make_tuple(order.priority() == OrderPriority::Urgent ? delivery_start(candidate.route, order.id()) : extra,
-                                             order.priority() == OrderPriority::Urgent ? extra : candidate.route.finish_time, specs_[i].id);
+            const auto key = rank(order, candidate.route, extra, specs_[i].id);
             if (!selected || key < best_key) { selected = i; best_key = key; }
         }
         if (selected) {
@@ -122,7 +134,7 @@ FleetAssignment FleetSimulation::insert_order(const Order& order) {
             if (!accepted.accepted) { throw std::logic_error("fleet insertion changed after read-only feasibility check"); }
             assignment.accepted = true; assignment.vehicle_id = specs_[*selected].id;
             assignment.reason = accepted.reason; assignment.path = std::move(accepted.route.nodes);
-            ownership_.emplace(order.id(), *assignment.vehicle_id);
+            ownership_.assign(order.id(), *assignment.vehicle_id);
         }
     }
     assignments_.push_back(assignment);
@@ -136,13 +148,13 @@ void FleetSimulation::enable_traffic(TrafficOptions options) {
 }
 bool FleetSimulation::cancel_order(const OrderId& id, std::string& reason) {
     const auto owner = ownership_.find(id);
-    if (owner == ownership_.end()) { reason = "unknown accepted order"; return false; }
+    if (!owner) { reason = "unknown accepted order"; return false; }
     for (const auto& vehicle : vehicles_) {
-        if (vehicle->vehicle().id() == owner->second) { return vehicle->cancel_order(id, reason); }
+        if (vehicle->vehicle().id() == *owner) { return vehicle->cancel_order(id, reason); }
     }
     throw std::logic_error("missing order owner");
 }
-TrafficUpdate FleetSimulation::effective(const TrafficUpdate& update, const std::vector<Incident>& incidents) const {
+TrafficUpdate FleetSimulation::effective(const TrafficUpdate& update, const IncidentList& incidents) const {
     auto result = update;
     if (update.status == TrafficStatus::Closed) { return result; }
     for (const auto& event : incidents) {
@@ -154,22 +166,29 @@ TrafficUpdate FleetSimulation::effective(const TrafficUpdate& update, const std:
     }
     return result;
 }
-void FleetSimulation::apply_traffic(const std::vector<TrafficUpdate>& updates) {
+const TrafficUpdate& FleetSimulation::background_traffic(const RoadId& id) const {
+    const auto* slot = road_index_.find(id);
+    if (!slot) { throw std::out_of_range("unknown road"); }
+    return background_[*slot];
+}
+void FleetSimulation::apply_traffic(const TrafficUpdates& updates) {
     TrafficSimulator::validate(*graph_, clock_->now(), updates);
-    auto background = background_;
-    std::vector<TrafficUpdate> composed;
+    TrafficUpdates composed;
     for (const auto& update : updates) {
-        background.at(update.road_id) = update;
         composed.push_back(effective(update, incidents_));
     }
     publish_traffic(composed);
-    background_ = std::move(background);
+    for (const auto& update : updates) {
+        auto& stored = background_[*road_index_.find(update.road_id)];
+        stored.time = update.time;
+        stored.status = update.status;
+    }
 }
-void FleetSimulation::replace_incidents(std::vector<Incident> incidents) {
-    std::vector<TrafficUpdate> updates;
+void FleetSimulation::replace_incidents(IncidentList incidents) {
+    TrafficUpdates updates;
     for (const auto& entry : background_) {
-        const auto value = effective(entry.second, incidents);
-        const auto* edge = graph_->find_edge_by_id(entry.first);
+        const auto value = effective(entry, incidents);
+        const auto* edge = graph_->find_edge_by_id(entry.road_id);
         if (edge->time() != value.time || edge->traffic_status() != value.status) { updates.push_back(value); }
     }
     publish_traffic(updates); incidents_ = std::move(incidents);
@@ -196,37 +215,47 @@ std::string FleetSimulation::start_incident(const std::string& kind, Minutes dur
 }
 void FleetSimulation::end_incident(const std::string& id) {
     auto next = incidents_;
-    auto found = std::find_if(next.begin(), next.end(), [&](const Incident& e) { return e.id == id; });
-    if (found == next.end() || !found->active) { throw std::invalid_argument("event is not active"); }
+    Incident* found = nullptr;
+    for (std::size_t i = 0; i < next.size(); ++i) {
+        if (next[i].id == id) { found = &next[i]; break; }
+    }
+    if (!found || !found->active) { throw std::invalid_argument("event is not active"); }
     found->active = false; found->ended_at = clock_->now(); found->end_reason = "manual";
     replace_incidents(std::move(next));
 }
 void FleetSimulation::expire_incidents() {
     auto next = incidents_; bool changed = false;
-    for (auto& event : next) {
+    for (std::size_t i = 0; i < next.size(); ++i) {
+        auto& event = next[i];
         if (event.active && event.end <= clock_->now()) {
             event.active = false; event.ended_at = clock_->now(); event.end_reason = "expired"; changed = true;
         }
     }
     if (changed) { replace_incidents(std::move(next)); }
 }
-void FleetSimulation::publish_traffic(const std::vector<TrafficUpdate>& updates) {
+void FleetSimulation::publish_traffic(const TrafficUpdates& updates) {
     const auto changes = TrafficSimulator::validate(*graph_, clock_->now(), updates);
-    std::set<RoadId> triggers;
+    structures::IdSet triggers;
     for (const auto& change : changes) { if (change.triggers_replan) { triggers.insert(change.road_id); } }
     auto candidate = *graph_;
     TrafficSimulator::apply(candidate, clock_->now(), updates);
-    std::vector<OrderPlanningContext> contexts;
-    std::vector<OrderRoute> old;
-    std::vector<ReplanResult> repaired;
-    for (const auto& vehicle : vehicles_) {
-        contexts.push_back(vehicle->order_context()); old.push_back(vehicle->remaining_order_route());
-        repaired.push_back(Replanner::repair(candidate, contexts.back(), old.back(), triggers, &vehicle->path_cache_));
+    struct PendingRepair {
+        OrderPlanningContext context;
+        OrderRoute old;
+        ReplanResult result;
+    };
+    auto pending = std::make_unique<PendingRepair[]>(specs_.size());
+    for (std::size_t i = 0; i < specs_.size(); ++i) {
+        auto& repair = pending[i];
+        repair.context = vehicles_[i]->order_context();
+        repair.old = vehicles_[i]->remaining_order_route();
+        repair.result = Replanner::repair(candidate, repair.context, repair.old, triggers, &vehicles_[i]->path_cache_);
     }
     // All routes have been checked before publishing a single shared graph update.
     *graph_ = std::move(candidate);
-    for (std::size_t i = 0; i < vehicles_.size(); ++i) {
-        vehicles_[i]->commit_traffic(changes, std::move(repaired[i]), old[i], contexts[i]);
+    for (std::size_t i = 0; i < specs_.size(); ++i) {
+        auto& repair = pending[i];
+        vehicles_[i]->commit_traffic(changes, std::move(repair.result), repair.old, repair.context);
     }
 }
 void FleetSimulation::advance() { advance(clock_->step()); }
@@ -236,9 +265,9 @@ void FleetSimulation::advance(Minutes minutes) {
     if (target <= clock_->now()) { throw std::overflow_error("step is below clock precision"); }
     // Idle vehicles remain on this timeline and can accept later released orders.
     while (clock_->now() < target) {
-        auto next = traffic_ ? std::min(target, next_traffic_) : target;
-        for (const auto& vehicle : vehicles_) { if (!vehicle->finished_) { next = std::min(next, vehicle->phase_end_); } }
-        for (const auto& event : incidents_) { if (event.active) { next = std::min(next, event.end); } }
+        auto next = traffic_ ? detail::smaller(target, next_traffic_) : target;
+        for (const auto& vehicle : vehicles_) { if (!vehicle->finished_) { next = detail::smaller(next, vehicle->phase_end_); } }
+        for (const auto& event : incidents_) { if (event.active) { next = detail::smaller(next, event.end); } }
         clock_->advance(next - clock_->now());
         for (const auto& vehicle : vehicles_) {
             vehicle->update_travel_remaining();
@@ -247,8 +276,8 @@ void FleetSimulation::advance(Minutes minutes) {
         if (traffic_ && next == next_traffic_) {
             auto background_graph = *graph_;
             for (const auto& entry : background_) {
-                const auto* e = background_graph.find_edge_by_id(entry.first);
-                if (e->traffic_status() != TrafficStatus::Closed) { background_graph.update_edge_traffic(e->from_id(), e->to_id(), entry.second.time, entry.second.status); }
+                const auto* e = background_graph.find_edge_by_id(entry.road_id);
+                if (e->traffic_status() != TrafficStatus::Closed) { background_graph.update_edge_traffic(e->from_id(), e->to_id(), entry.time, entry.status); }
             }
             apply_traffic(traffic_->sample(background_graph));
             next_traffic_ = detail::checked_sum(next_traffic_, traffic_->options().interval_minutes);
@@ -261,11 +290,11 @@ void FleetSimulation::advance(Minutes minutes) {
     }
     for (const auto& vehicle : vehicles_) { vehicle->record("fleet_tick"); vehicle->history_.push_back(vehicle->snapshot()); }
 }
-std::vector<OrderId> FleetSimulation::waiting_pickups(const NodeId& pickup_node) const {
-    std::vector<OrderId> result;
+structures::IdList FleetSimulation::waiting_pickups(const NodeId& pickup_node) const {
+    structures::IdList result;
     for (const auto& vehicle : vehicles_) {
         const auto waiting = vehicle->waiting_pickups(pickup_node);
-        result.insert(result.end(), waiting.begin(), waiting.end());
+        result.append(waiting);
     }
     return result;
 }

@@ -19,12 +19,14 @@ public:
     OrderPriority priority() const noexcept { return priority_; }
     Minutes release_time() const noexcept { return release_; }
 private:
+    friend class OrderList;
+    Order() = default;  // Only for unused slots in the owned array.
     OrderId id_;
     NodeId pickup_node_;
     NodeId destination_;
-    double quantity_;
+    double quantity_{0};
     std::optional<TimeWindow> window_;
-    OrderPriority priority_;
-    Minutes release_;
+    OrderPriority priority_{OrderPriority::Normal};
+    Minutes release_{0};
 };
 }  // namespace logistics

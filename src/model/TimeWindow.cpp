@@ -1,5 +1,5 @@
+#include "logistics/detail/checked_math.hpp"
 #include "logistics/model/TimeWindow.h"
-#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <stdexcept>
@@ -13,8 +13,8 @@ void TimeWindow::validate() const {
 WindowResult TimeWindow::evaluate(double arrival) const {
     validate();
     if (!std::isfinite(arrival) || arrival < 0) { throw std::invalid_argument("invalid arrival time"); }
-    const double start = std::max(arrival, earliest);
-    const double late = std::max(0.0, start - latest);
+    const double start = detail::larger(arrival, earliest);
+    const double late = detail::larger(0.0, start - latest);
     // Numerical boundary tolerance only (1e-9 minute), not a business grace period.
     return {start, start - arrival, late <= 1e-9 ? 0 : late};
 }

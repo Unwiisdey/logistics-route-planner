@@ -1,7 +1,6 @@
 #include "logistics/simulation/Simulation.h"
 #include "logistics/detail/checked_math.hpp"
 #include "logistics/visualization/Visualizer.h"
-#include <algorithm>
 #include <cmath>
 #include <fstream>
 #include <iomanip>
@@ -72,8 +71,8 @@ Simulation::Simulation(Graph graph, RoutePlan route, SimulationOptions options)
         delivery.pickup_node_id = route_.warehouse_id;
         delivery.warehouse_id = delivery.pickup_node_id;
         delivery.picked_up_at = clock_->now();
-        orders_.emplace_back(delivery.order_id, route_.warehouse_id, node->id(), node->demand(), node->time_window());
-        delivery_steps_.emplace(stop.route_node_index, deliveries_.size());
+        orders_.push_back(Order(delivery.order_id, route_.warehouse_id, node->id(), node->demand(), node->time_window()));
+        delivery_index_.insert(delivery.order_id, deliveries_.size());
         deliveries_.push_back(std::move(delivery));
     }
     record("start");
@@ -87,8 +86,8 @@ void Simulation::record(const std::string& kind, const std::string& detail) {
 }
 void Simulation::enter_node() {
     if (order_mode_) {
-        while (!order_actions_.empty() && order_actions_.front().first == route_index_) {
-            const auto action = order_actions_.front().second;
+        while (!order_actions_.empty() && order_actions_.front().node_index == route_index_) {
+            const auto action = order_actions_.front().action;
             order_actions_.pop_front();
             const auto index = order_index(action.order_id);
             auto& task = deliveries_[index];
@@ -114,9 +113,13 @@ void Simulation::enter_node() {
         leave_node();
         return;
     }
-    const auto delivery = delivery_steps_.find(route_index_);
-    if (delivery == delivery_steps_.end()) { leave_node(); return; }
-    active_delivery_ = delivery->second;
+    // Static deliveries follow the validated stop order (stop 0 is the depot).
+    if (next_static_delivery_ == deliveries_.size() ||
+        route_.stops[next_static_delivery_ + 1].route_node_index != route_index_) {
+        leave_node();
+        return;
+    }
+    active_delivery_ = next_static_delivery_++;
     auto& task = deliveries_[*active_delivery_];
     task.arrival = clock_->now();
     if (task.window && clock_->now() < task.window->earliest) {
@@ -150,7 +153,7 @@ void Simulation::leave_node() {
 void Simulation::finish_phase() {
     if (vehicle_.status() == VehicleStatus::Driving) {
         const auto road = vehicle_.segment()->road_id;
-        traversals_.emplace_back(clock_->now(), road);
+        traversals_.push_back({clock_->now(), road});
         vehicle_.arrive();
         ++route_index_;
         record("arrive", road);
@@ -185,7 +188,7 @@ void Simulation::settle_instant_events() {
 }
 void Simulation::update_travel_remaining() {
     if (vehicle_.segment()) {
-        vehicle_.update_remaining(std::min(vehicle_.segment()->duration, std::max(0.0, phase_end_ - clock_->now())));
+        vehicle_.update_remaining(detail::smaller(vehicle_.segment()->duration, detail::larger(0.0, phase_end_ - clock_->now())));
     }
 }
 void Simulation::advance() { advance(clock_->step()); }
@@ -195,7 +198,7 @@ void Simulation::advance(Minutes minutes) {
     const double target = detail::checked_sum(clock_->now(), minutes);
     if (target == clock_->now()) { throw std::overflow_error("step is below numeric precision"); }
     while (!finished_ && clock_->now() < target) {
-        const double next = traffic_ ? std::min({target, phase_end_, next_traffic_}) : std::min(target, phase_end_);
+        const double next = traffic_ ? detail::smaller(detail::smaller(target, phase_end_), next_traffic_) : detail::smaller(target, phase_end_);
         clock_->advance(next - clock_->now());
         update_travel_remaining();
         // Traffic at an arrival boundary updates future roads before departing again.
@@ -223,7 +226,7 @@ SimulationSnapshot Simulation::snapshot() const {
         const auto remaining = remaining_order_route();
         state.future_nodes = remaining.nodes; state.future_roads = remaining.roads;
     }
-    state.remaining_minutes = state.status == VehicleStatus::Idle ? 0 : std::max(0.0, phase_end_ - clock_->now());
+    state.remaining_minutes = state.status == VehicleStatus::Idle ? 0 : detail::larger(0.0, phase_end_ - clock_->now());
     const auto* forecast = pending_route_ ? &*pending_route_ : (forecast_ ? &*forecast_ : nullptr);
     if (forecast) {
         state.estimated_return = finished_ ? returned_at_.value_or(clock_->now()) : forecast->finish_time;
@@ -258,17 +261,17 @@ SimulationSnapshot Simulation::snapshot() const {
     }
     return state;
 }
-std::vector<NodeId> Simulation::remaining_deliveries() const {
-    std::vector<NodeId> result;
+structures::IdList Simulation::remaining_deliveries() const {
+    structures::IdList result;
     for (const auto& task : deliveries_) { if (!task.delivered_at && !task.cancelled_at) { result.push_back(task.node_id); } }
     return result;
 }
-std::vector<OrderId> Simulation::waiting_pickups(const NodeId& pickup_node) const {
+structures::IdList Simulation::waiting_pickups(const NodeId& pickup_node) const {
     const auto* node = graph_->find_node(pickup_node);
     if (!node || (node->type() != NodeType::Warehouse && node->type() != NodeType::TransferStation)) {
         throw std::invalid_argument("pickup point must be a warehouse or transfer station");
     }
-    std::vector<OrderId> result;
+    structures::IdList result;
     for (const auto& task : deliveries_) {
         if (task.pickup_node_id == pickup_node && !task.picked_up_at && !task.delivered_at && !task.cancelled_at) { result.push_back(task.order_id); }
     }

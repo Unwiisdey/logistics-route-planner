@@ -48,6 +48,17 @@ bool IdList::operator==(const IdList& other) const noexcept {
     return true;
 }
 
+bool IdList::contains(const std::string& id) const noexcept {
+    for (const auto& item : *this) { if (item == id) { return true; } }
+    return false;
+}
+
+void IdList::append(const IdList& other, std::size_t first) {
+    const auto count = other.size();
+    if (first > count) { throw std::out_of_range("invalid ID range"); }
+    for (auto i = first; i < count; ++i) { push_back(other[i]); }
+}
+
 void IdList::reverse() noexcept {
     for (std::size_t i = 0; i < size_ / 2; ++i) { data_[i].swap(data_[size_ - 1 - i]); }
 }

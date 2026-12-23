@@ -1,7 +1,6 @@
 #include "logistics/simulation/Simulation.h"
 #include "logistics/detail/checked_math.hpp"
 #include "logistics/visualization/Visualizer.h"
-#include <algorithm>
 #include <fstream>
 #include <iomanip>
 #include <limits>
@@ -11,7 +10,7 @@
 
 namespace logistics {
 namespace {
-std::string join(const std::vector<std::string>& values) {
+std::string join(const structures::IdList& values) {
     std::string result;
     for (const auto& value : values) { if (!result.empty()) { result += " -> "; } result += value; }
     return result;
@@ -35,11 +34,12 @@ OrderRoute Simulation::remaining_order_route() const {
     const auto start = route_index_ + (vehicle_.segment() ? 1 : 0);
     OrderRoute result;
     result.start_time = ctx.start_time;
-    result.nodes.assign(route_.node_sequence.begin() + static_cast<std::ptrdiff_t>(start), route_.node_sequence.end());
-    result.roads.assign(route_.road_sequence.begin() + static_cast<std::ptrdiff_t>(start), route_.road_sequence.end());
-    for (const auto& action : order_actions_) {
-        if (action.first < start) { throw std::logic_error("remaining action precedes anchor"); }
-        result.stops.push_back({action.second, action.first - start});
+    result.nodes.append(route_.node_sequence, start);
+    result.roads.append(route_.road_sequence, start);
+    for (std::size_t i = 0; i < order_actions_.size(); ++i) {
+        const auto& task = order_actions_.at(i);
+        if (task.node_index < start) { throw std::logic_error("remaining action precedes anchor"); }
+        result.stops.push_back({task.action, task.node_index - start});
     }
     return result;
 }
@@ -48,21 +48,22 @@ void Simulation::prepare_traffic() {
     initial_traffic_graph_ = *graph_;
     if (!order_mode_) {
         OrderRoute baseline;
-        baseline.nodes.assign(route_.node_sequence.begin(), route_.node_sequence.end());
-        baseline.roads.assign(route_.road_sequence.begin(), route_.road_sequence.end());
+        baseline.nodes = route_.node_sequence;
+        baseline.roads = route_.road_sequence;
         baseline.start_time = route_.departure_time;
         baseline.finish_time = timing_.departures.back();
         baseline.travel = route_.total_travel_minutes;
         baseline.distance = route_.total_distance_km; baseline.cost = route_.total_cost_yuan;
         double load = 0;
         for (const auto& delivery : deliveries_) { load = detail::checked_sum(load, delivery.quantity); }
-        for (const auto& entry : delivery_steps_) {
-            const OrderAction action{deliveries_[entry.second].order_id, OrderActionKind::Delivery};
-            load = std::max(0.0, load - deliveries_[entry.second].quantity);
-            baseline.stops.push_back({action, entry.first, timing_.arrivals[entry.first],
-                timing_.departures[entry.first] - options_.unload_minutes, timing_.departures[entry.first], load});
-            if (!deliveries_[entry.second].delivered_at && (!active_delivery_ || entry.second != *active_delivery_)) {
-                order_actions_.emplace_back(entry.first, action);
+        for (std::size_t i = 0; i < deliveries_.size(); ++i) {
+            const auto step = route_.stops[i + 1].route_node_index;
+            const OrderAction action{deliveries_[i].order_id, OrderActionKind::Delivery};
+            load = detail::larger(0.0, load - deliveries_[i].quantity);
+            baseline.stops.push_back({action, step, timing_.arrivals[step],
+                timing_.departures[step] - options_.unload_minutes, timing_.departures[step], load});
+            if (!deliveries_[i].delivered_at && (!active_delivery_ || i != *active_delivery_)) {
+                order_actions_.push_back({step, action});
             }
         }
         revisions_.push_back({revision_, std::move(baseline)});
@@ -85,12 +86,12 @@ void Simulation::traffic_tick() {
     if (next <= next_traffic_) { throw std::overflow_error("traffic interval below clock precision"); }
     next_traffic_ = next;
 }
-void Simulation::apply_traffic(const std::vector<TrafficUpdate>& updates) {
+void Simulation::apply_traffic(const TrafficUpdates& updates) {
     const auto changes = TrafficSimulator::validate(*graph_, clock_->now(), updates);
     prepare_traffic();
     const auto ctx = order_context();
     const auto old = remaining_order_route();
-    std::set<RoadId> triggers;
+    structures::IdSet triggers;
     for (const auto& change : changes) {
         if (change.triggers_replan) { triggers.insert(change.road_id); }
     }
@@ -108,13 +109,13 @@ void Simulation::apply_traffic(const std::vector<TrafficUpdate>& updates) {
     }
     commit_traffic(changes, std::move(repaired), old, ctx);
 }
-void Simulation::commit_traffic(const std::vector<TrafficChange>& changes, ReplanResult repaired,
+void Simulation::commit_traffic(const TrafficChanges& changes, ReplanResult repaired,
                                 const OrderRoute& old, const OrderPlanningContext& ctx) {
-    std::set<RoadId> triggers;
+    structures::IdSet triggers;
     bool relevant = false;
     for (const auto& change : changes) {
         if (change.triggers_replan) { triggers.insert(change.road_id); }
-        if (change.before != change.after && std::find(old.roads.begin(), old.roads.end(), change.road_id) != old.roads.end()) { relevant = true; }
+        if (change.before != change.after && old.roads.contains(change.road_id)) { relevant = true; }
     }
     forecast_ = repaired.route;
     if (relevant) { pending_route_ = repaired.route; }
@@ -126,8 +127,7 @@ void Simulation::commit_traffic(const std::vector<TrafficChange>& changes, Repla
         record("traffic_change", detail.str());
     }
     if (!triggers.empty()) {
-        std::vector<std::string> ids(triggers.begin(), triggers.end());
-        const auto reason = "time increase >=20% vs previous value: " + join(ids) +
+        const auto reason = "time increase >=20% vs previous value: " + join(triggers.ids()) +
             (repaired.searched_legs ? "; affected legs searched by time" : "; no affected future leg (current road locked)");
         replanning_records_.push_back({clock_->now(), ctx.start_time, reason, old.nodes, repaired.route.nodes,
                                       repaired.searched_legs, repaired.route.finish_time, repaired.predicted_late});
@@ -173,7 +173,7 @@ void Simulation::export_traffic(const std::filesystem::path& directory) const {
     }
     auto traversals = file(directory / "traversals.csv");
     traversals << "time,edge_id\n";
-    for (const auto& traversal : traversals_) { traversals << traversal.first << ',' << csv(traversal.second) << '\n'; }
+    for (const auto& traversal : traversals_) { traversals << traversal.time << ',' << csv(traversal.road) << '\n'; }
     traffic.flush(); replans.flush(); settings.flush(); future.flush(); traversals.flush();
 }
 }  // namespace logistics

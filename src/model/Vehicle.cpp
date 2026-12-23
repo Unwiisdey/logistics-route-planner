@@ -1,5 +1,5 @@
+#include "logistics/detail/checked_math.hpp"
 #include "logistics/model/Vehicle.h"
-#include <algorithm>
 #include <cmath>
 #include <stdexcept>
 #include <utility>
@@ -20,7 +20,7 @@ Vehicle::Vehicle(std::string id, double capacity, double load, NodeId warehouse)
         !std::isfinite(load) || load < 0 || load - capacity > 1e-9) {
         throw std::invalid_argument("invalid vehicle ID, warehouse, capacity or load");
     }
-    load_ = std::min(load_, capacity_);
+    load_ = detail::smaller(load_, capacity_);
     position_.node_id = warehouse_;
 }
 void Vehicle::depart(const RoadId& road, const NodeId& from, const NodeId& to, Minutes duration) {
@@ -36,7 +36,7 @@ void Vehicle::update_remaining(Minutes remaining) {
         throw std::logic_error("invalid remaining road time");
     }
     segment_->remaining = remaining;
-    position_.edge_progress = segment_->duration == 0 ? 1 : std::clamp(1 - remaining / segment_->duration, 0.0, 1.0);
+    position_.edge_progress = segment_->duration == 0 ? 1 : detail::smaller(1.0, detail::larger(0.0, 1 - remaining / segment_->duration));
 }
 void Vehicle::arrive() {
     if (!segment_) { throw std::logic_error("vehicle has no active segment"); }
@@ -45,16 +45,16 @@ void Vehicle::arrive() {
     status_ = VehicleStatus::Idle;
 }
 void Vehicle::unload(double quantity) {
-    if (!std::isfinite(quantity) || quantity < 0 || quantity > load_ + 1e-9 * std::max(1.0, load_)) {
+    if (!std::isfinite(quantity) || quantity < 0 || quantity > load_ + 1e-9 * detail::larger(1.0, load_)) {
         throw std::logic_error("unloading exceeds current load");
     }
-    load_ = std::max(0.0, load_ - quantity);
+    load_ = detail::larger(0.0, load_ - quantity);
 }
 bool Vehicle::can_load(double quantity) const noexcept {
     return std::isfinite(quantity) && quantity >= 0 && quantity - (capacity_ - load_) <= 1e-9;
 }
 void Vehicle::load(double quantity) {
     if (!position_.node_id || !can_load(quantity)) { throw std::invalid_argument("cannot load cargo: position or capacity"); }
-    load_ = std::min(capacity_, load_ + quantity);
+    load_ = detail::smaller(capacity_, load_ + quantity);
 }
 }  // namespace logistics

@@ -3,7 +3,7 @@
 #include "logistics/graph/graph.hpp"
 #include "logistics/model/types.hpp"
 
-#include <vector>
+#include "logistics/model/OrderList.h"
 
 namespace logistics {
 
@@ -12,7 +12,7 @@ namespace logistics {
 struct Configuration {
     Graph graph;
     std::optional<Vehicle> vehicle;
-    std::vector<Order> orders;
+    OrderList orders;
     Minutes simulation_start_minutes{0.0};
 };
 

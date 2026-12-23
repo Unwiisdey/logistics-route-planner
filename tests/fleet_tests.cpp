@@ -18,8 +18,8 @@ Graph network() {
     return g;
 }
 SimulationOptions options() { SimulationOptions o; o.capacity_kg = 5; o.unload_minutes = 2; return o; }
-std::vector<FleetVehicleSpec> specs() { return {{"V01", "W", 5}, {"V02", "W", 5}}; }
-std::vector<Order> orders() { return {Order("a", "W", "A", 4, TimeWindow{480, 600}), Order("b", "W", "B", 4, TimeWindow{480, 600})}; }
+VehicleSpecs specs() { return {{"V01", "W", 5}, {"V02", "W", 5}}; }
+OrderList orders() { return {Order("a", "W", "A", 4, TimeWindow{480, 600}), Order("b", "W", "B", 4, TimeWindow{480, 600})}; }
 void finish(FleetSimulation& fleet, double step = 1) {
     int ticks = 0;
     while (!fleet.finished()) { fleet.advance(step); check(++ticks < 2000, "fleet must finish"); }
@@ -172,7 +172,7 @@ void zero_time() {
 }
 void step_consistency() {
     std::optional<Minutes> arrival;
-    std::optional<std::map<OrderId, std::string>> owners;
+    std::optional<Ownership> owners;
     for (const auto cache_capacity : {std::size_t{0}, std::size_t{256}}) {
       for (const auto step : {.1, 1., 5., 100.}) {
         auto o = options(); o.path_cache_capacity = cache_capacity;

@@ -63,9 +63,9 @@ void order_candidates(std::size_t count, std::size_t order_count) {
     OrderPlanningContext ctx;
     ctx.start_node = ctx.warehouse = "0"; ctx.capacity = 100; ctx.current_load = static_cast<double>(order_count);
     for (std::size_t i = 1; i <= order_count; ++i) {
-        ctx.orders.emplace_back("O" + std::to_string(i), "0", std::to_string(i * 9 % count), 1, std::nullopt);
+        ctx.orders.push_back(Order("O" + std::to_string(i), "0", std::to_string(i * 9 % count), 1, std::nullopt));
     }
-    std::vector<RoadId> reference;
+    structures::IdList reference;
     for (auto capacity : {std::size_t(0), std::size_t(256)}) {
         ShortestPathCache cache(capacity);
         const auto start = std::chrono::steady_clock::now();

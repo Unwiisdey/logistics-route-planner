@@ -1,16 +1,15 @@
 #include "logistics/visualization/Visualizer.h"
 #include "logistics/detail/checked_math.hpp"
 
-#include <algorithm>
+#include "logistics/structures/IdSet.h"
 #include <cmath>
 #include <fstream>
 #include <iomanip>
 #include <limits>
 #include <locale>
-#include <set>
 #include <stdexcept>
 #include <string>
-#include <vector>
+#include <memory>
 
 namespace logistics {
 namespace {
@@ -35,7 +34,7 @@ std::ofstream csv_file(const std::filesystem::path& path) {
 
 bool near(double left, double right) {
     return std::isfinite(left) && std::isfinite(right) &&
-           std::abs(left - right) <= 1e-9 * std::max({1.0, std::abs(left), std::abs(right)});
+           std::abs(left - right) <= 1e-9 * detail::larger(1.0, detail::larger(std::abs(left), std::abs(right)));
 }
 
 const char* role_name(StopRole role) {
@@ -53,7 +52,7 @@ struct Totals {
     double cost{0.0};
 };
 
-std::vector<Totals> validate_plan(const Graph& graph, const RoutePlan& plan) {
+std::unique_ptr<Totals[]> validate_plan(const Graph& graph, const RoutePlan& plan) {
     if (plan.status != PlanStatus::Feasible || plan.node_sequence.empty() ||
         plan.node_sequence.size() != plan.road_sequence.size() + 1 ||
         plan.node_sequence.front() != plan.start_node_id || plan.node_sequence.back() != plan.warehouse_id ||
@@ -71,23 +70,23 @@ std::vector<Totals> validate_plan(const Graph& graph, const RoutePlan& plan) {
         !plan.unassigned_delivery_node_ids.empty() || !plan.unassigned_order_ids.empty()) {
         throw std::invalid_argument("export requires valid strategy, start/return stops and no unassigned deliveries");
     }
-    std::vector<Totals> totals(1);
+    auto totals = std::make_unique<Totals[]>(plan.node_sequence.size());
     for (std::size_t index = 0; index < plan.road_sequence.size(); ++index) {
         const auto* edge = graph.find_edge_by_id(plan.road_sequence[index]);
         if (!edge || edge->from_id() != plan.node_sequence[index] ||
             edge->to_id() != plan.node_sequence[index + 1] || edge->traffic_status() == TrafficStatus::Closed) {
             throw std::invalid_argument("route contains a missing, closed or disconnected road");
         }
-        const auto previous = totals.back();
-        totals.push_back({detail::checked_sum(previous.distance, edge->distance()),
+        const auto& previous = totals[index];
+        totals[index + 1] = {detail::checked_sum(previous.distance, edge->distance()),
                           detail::checked_sum(previous.time, edge->time()),
-                          detail::checked_sum(previous.cost, edge->cost())});
+                          detail::checked_sum(previous.cost, edge->cost())};
     }
-    if (!near(totals.back().distance, plan.total_distance_km) ||
-        !near(totals.back().time, plan.total_travel_minutes) || !near(totals.back().cost, plan.total_cost_yuan)) {
+    if (!near(totals[plan.road_sequence.size()].distance, plan.total_distance_km) ||
+        !near(totals[plan.road_sequence.size()].time, plan.total_travel_minutes) || !near(totals[plan.road_sequence.size()].cost, plan.total_cost_yuan)) {
         throw std::invalid_argument("route totals do not match the current network; replan before export");
     }
-    std::set<NodeId> delivered;
+    structures::IdSet delivered;
     std::size_t previous_step = 0;
     for (const auto& stop : plan.stops) {
         if (stop.route_node_index >= plan.node_sequence.size() ||
@@ -101,12 +100,14 @@ std::vector<Totals> validate_plan(const Graph& graph, const RoutePlan& plan) {
         (void)role_name(stop.role);
         if (stop.role == StopRole::Delivery &&
             (graph.find_node(stop.node_id)->type() != NodeType::DeliveryPoint ||
-             !delivered.insert(stop.node_id).second)) {
+             !delivered.insert(stop.node_id))) {
             throw std::invalid_argument("invalid or duplicate delivery stop");
         }
     }
-    const std::set<NodeId> requested(plan.requested_delivery_node_ids.begin(), plan.requested_delivery_node_ids.end());
-    if (requested.size() != plan.requested_delivery_node_ids.size() || requested != delivered) {
+    for (const auto& id : plan.requested_delivery_node_ids) {
+        if (!delivered.erase(id)) { throw std::invalid_argument("unexpected delivery request"); }
+    }
+    if (!delivered.empty()) {
         throw std::invalid_argument("export route does not cover the requested deliveries");
     }
     return totals;

@@ -69,7 +69,7 @@ void motion_test() {
     run.advance(2);
     check_near(run.vehicle().current_load(), 4);
     check(run.snapshot().edge_id == "AB", "next road starts after unloading");
-    check(run.remaining_deliveries() == std::vector<NodeId>{"B"}, "remaining task interface");
+    check(run.remaining_deliveries() == structures::IdList{"B"}, "remaining task interface");
 }
 void windows_test() {
     const auto graph = network(); Simulation run(graph, route(graph)); finish(run);

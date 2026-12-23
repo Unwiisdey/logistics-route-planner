@@ -146,6 +146,34 @@ std::size_t Graph::edge_count() const noexcept {
     return count;
 }
 
+std::unique_ptr<const Edge*[]> Graph::roads_by_id() const {
+    auto roads = std::make_unique<const Edge*[]>(edge_count());
+    std::size_t n = 0;
+    for (std::size_t i = 0; i < node_count(); ++i) {
+        for (const auto& edge : vertices_[i]->outgoing) { roads[n++] = &edge; }
+    }
+    // Heap sort keeps the sampling order independent of node insertion/removal.
+    const auto sift_down = [&](std::size_t root, std::size_t length) {
+        const auto* item = roads[root];
+        while (root < length / 2) {
+            auto child = 2 * root + 1;
+            if (child + 1 < length && roads[child]->id() < roads[child + 1]->id()) { ++child; }
+            if (item->id() >= roads[child]->id()) { break; }
+            roads[root] = roads[child];
+            root = child;
+        }
+        roads[root] = item;
+    };
+    for (auto i = n / 2; i > 0; --i) { sift_down(i - 1, n); }
+    while (n > 1) {
+        const auto* largest = roads[0];
+        roads[0] = roads[--n];
+        roads[n] = largest;
+        sift_down(0, n);
+    }
+    return roads;
+}
+
 structures::IdList Graph::sorted_node_ids() const {
     structures::IdSet ids;
     for (const auto& entry : nodes()) { ids.insert(entry.first); }
