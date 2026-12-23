@@ -1,5 +1,6 @@
 #pragma once
 #include <cstddef>
+#include <initializer_list>
 #include <string>
 
 namespace logistics::structures {
@@ -7,6 +8,7 @@ namespace logistics::structures {
 class IdList {
 public:
     IdList() = default;
+    IdList(std::initializer_list<std::string> ids);
     ~IdList();
     IdList(const IdList& other);
     IdList(IdList&& other) noexcept;
@@ -16,6 +18,15 @@ public:
     std::size_t capacity() const noexcept { return capacity_; }
     bool empty() const noexcept { return size_ == 0; }
     const std::string& at(std::size_t index) const;
+    const std::string* begin() const noexcept { return data_; }
+    const std::string* end() const noexcept { return size_ ? data_ + size_ : data_; }
+    const std::string& operator[](std::size_t i) const { return at(i); }
+    std::string& operator[](std::size_t i);
+    const std::string& front() const { return at(0); }
+    const std::string& back() const { return at(size_ - 1); }
+    bool operator==(const IdList& other) const noexcept;
+    bool operator!=(const IdList& other) const noexcept { return !(*this == other); }
+    void reverse() noexcept;
     void push_back(std::string id);
     void insert(std::size_t index, std::string id);
     void erase(std::size_t index);

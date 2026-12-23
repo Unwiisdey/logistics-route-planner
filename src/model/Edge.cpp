@@ -1,5 +1,4 @@
 #include "logistics/model/Edge.h"
-#include <algorithm>
 #include <cmath>
 #include <stdexcept>
 #include <utility>
@@ -18,9 +17,11 @@ Edge::Edge(RoadId id, NodeId from_id, NodeId to_id, double distance, Minutes tim
            double cost, TrafficStatus traffic_status)
     : id_(std::move(id)), from_id_(std::move(from_id)), to_id_(std::move(to_id)),
       distance_(distance), time_(time), base_time_(time), cost_(cost), traffic_status_(traffic_status) {
-    if (id_.empty() || !std::all_of(id_.begin(), id_.end(), [](unsigned char ch) {
-            return ch >= 33 && ch <= 126;
-        })) {
+    bool valid = !id_.empty();
+    for (unsigned char ch : id_) {
+        if (ch < 33 || ch > 126) { valid = false; break; }
+    }
+    if (!valid) {
         throw std::invalid_argument("edge id must be nonempty printable ASCII without spaces");
     }
     if (from_id_.empty() || to_id_.empty() || from_id_ == to_id_) {

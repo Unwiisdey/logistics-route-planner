@@ -48,7 +48,8 @@ void Simulation::prepare_traffic() {
     initial_traffic_graph_ = *graph_;
     if (!order_mode_) {
         OrderRoute baseline;
-        baseline.nodes = route_.node_sequence; baseline.roads = route_.road_sequence;
+        baseline.nodes.assign(route_.node_sequence.begin(), route_.node_sequence.end());
+        baseline.roads.assign(route_.road_sequence.begin(), route_.road_sequence.end());
         baseline.start_time = route_.departure_time;
         baseline.finish_time = timing_.departures.back();
         baseline.travel = route_.total_travel_minutes;

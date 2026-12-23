@@ -3,6 +3,7 @@
 #include "logistics/planning/Planner.h"
 #include "logistics/planning/ShortestPathCache.h"
 #include <set>
+#include <vector>
 
 namespace logistics {
 struct ScheduledOrderAction {

@@ -2,6 +2,7 @@
 #include "logistics/graph/Graph.h"
 #include <cstdint>
 #include <random>
+#include <vector>
 
 namespace logistics {
 struct TrafficOptions {

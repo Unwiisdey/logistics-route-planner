@@ -1,24 +1,57 @@
 #include "logistics/planning/Dijkstra.h"
 #include "logistics/detail/checked_math.hpp"
 
-#include <algorithm>
+#include "logistics/structures/MinHeap.h"
+#include "../structures/Growth.h"
 #include <cmath>
-#include <functional>
 #include <limits>
-#include <queue>
 #include <stdexcept>
 #include <utility>
 
 namespace logistics {
 
-ShortestPaths::ShortestPaths(NodeId source) : source_(std::move(source)) {}
+SearchEvents::SearchEvents(const SearchEvents& other)
+    : data_(std::make_unique<DijkstraEvent[]>(other.size_)), size_(other.size_), capacity_(size_) {
+    for (std::size_t i = 0; i < size_; ++i) { data_[i] = other.data_[i]; }
+}
+
+SearchEvents::SearchEvents(SearchEvents&& other) noexcept
+    : data_(std::move(other.data_)), size_(std::exchange(other.size_, 0)),
+      capacity_(std::exchange(other.capacity_, 0)) {}
+
+SearchEvents& SearchEvents::operator=(SearchEvents other) noexcept {
+    data_ = std::move(other.data_);
+    size_ = other.size_;
+    capacity_ = other.capacity_;
+    return *this;
+}
+
+void SearchEvents::push_back(DijkstraEvent event) {
+    if (size_ == capacity_) {
+        const auto capacity = structures::detail::next_capacity(capacity_, sizeof(DijkstraEvent));
+        auto expanded = std::make_unique<DijkstraEvent[]>(capacity);
+        for (std::size_t i = 0; i < size_; ++i) { expanded[i] = std::move(data_[i]); }
+        data_ = std::move(expanded);
+        capacity_ = capacity;
+    }
+    data_[size_++] = std::move(event);
+}
+
+ShortestPaths::ShortestPaths(const Graph& graph, const NodeId& source)
+    : source_(source), labels_(new Label[graph.node_count()]) {
+    for (const auto& entry : graph.nodes()) { index_.insert(entry.first, index_.size()); }
+    labels_[position(source)].distance = 0.0;
+}
+
+std::size_t ShortestPaths::position(const NodeId& id) const {
+    const auto* index = index_.find(id);
+    if (!index) { throw std::invalid_argument("unknown shortest-path target: " + id); }
+    return *index;
+}
 
 std::optional<double> ShortestPaths::distance_to(const NodeId& target) const {
-    const auto found = distances_.find(target);
-    if (found == distances_.end()) {
-        throw std::invalid_argument("unknown shortest-path target: " + target);
-    }
-    return std::isfinite(found->second) ? std::optional<double>(found->second) : std::nullopt;
+    const auto distance = labels_[position(target)].distance;
+    return std::isfinite(distance) ? std::optional<double>(distance) : std::nullopt;
 }
 
 PathResult ShortestPaths::path_to(const NodeId& target) const {
@@ -30,15 +63,15 @@ PathResult ShortestPaths::path_to(const NodeId& target) const {
     NodeId current = target;
     result.node_sequence.push_back(current);
     while (current != source_) {
-        const auto& edge = predecessors_.at(current);
+        const auto& edge = labels_[position(current)].predecessor.value();
         result.road_sequence.push_back(edge.id());
         current = edge.from_id();
         result.node_sequence.push_back(current);
     }
-    std::reverse(result.node_sequence.begin(), result.node_sequence.end());
-    std::reverse(result.road_sequence.begin(), result.road_sequence.end());
+    result.node_sequence.reverse();
+    result.road_sequence.reverse();
     for (std::size_t index = 1; index < result.node_sequence.size(); ++index) {
-        const auto& edge = predecessors_.at(result.node_sequence[index]);
+        const auto& edge = labels_[position(result.node_sequence[index])].predecessor.value();
         result.total_distance_km = detail::checked_sum(result.total_distance_km, edge.distance());
         result.total_travel_minutes = detail::checked_sum(result.total_travel_minutes, edge.time());
         result.total_cost_yuan = detail::checked_sum(result.total_cost_yuan, edge.cost());
@@ -58,14 +91,9 @@ ShortestPaths Dijkstra::search(const Graph& graph, const NodeId& source, WeightM
     if (metric != WeightMetric::Distance && metric != WeightMetric::Cost && metric != WeightMetric::Time) {
         throw std::invalid_argument("invalid shortest-path weight metric");
     }
-    ShortestPaths result(source);
-    for (const auto& entry : graph.nodes()) {
-        result.distances_.emplace(entry.first, std::numeric_limits<double>::infinity());
-    }
-    result.distances_.at(source) = 0.0;
-    using Entry = std::pair<double, NodeId>;
-    std::priority_queue<Entry, std::vector<Entry>, std::greater<Entry>> queue;
-    queue.emplace(0.0, source);
+    ShortestPaths result(graph, source);
+    structures::MinHeap queue;
+    queue.push(0.0, source);
     const auto finite = [](double value) -> std::optional<double> {
         return std::isfinite(value) ? std::optional<double>(value) : std::nullopt;
     };
@@ -74,41 +102,35 @@ ShortestPaths Dijkstra::search(const Graph& graph, const NodeId& source, WeightM
         const auto [distance, node_id] = queue.top();
         queue.pop();
         if (trace) { trace->events.push_back({"pop", node_id, {}, {}, distance, std::nullopt}); }
-        if (distance != result.distances_.at(node_id)) {
-            if (trace) { trace->events.push_back({"skip", node_id, {}, {}, distance, finite(result.distances_.at(node_id))}); }
+        const double known = result.labels_[result.position(node_id)].distance;
+        if (distance != known) {
+            if (trace) { trace->events.push_back({"skip", node_id, {}, {}, distance, known}); }
             continue;  // Discard stale heap entries after a shorter relaxation.
         }
         if (trace) { trace->events.push_back({"settle", node_id, {}, {}, distance, std::nullopt}); }
         if (target && node_id == *target) { break; }  // Point-to-point queries stop at the settled target.
-        // Sorting plus the heap's NodeId tie-break makes equal-cost paths reproducible.
-        std::vector<const Edge*> outgoing;
+        // Adjacency links and heap ties both use NodeId order.
         for (const auto& edge : graph.outgoing_edges(node_id)) {
-            if (edge.traffic_status() != TrafficStatus::Closed) {
-                outgoing.push_back(&edge);
-            }
-        }
-        std::sort(outgoing.begin(), outgoing.end(), [](const Edge* left, const Edge* right) {
-            return left->to_id() < right->to_id();
-        });
-        for (const auto* edge : outgoing) {
-            const double weight = edge->weight(metric);
+            if (edge.traffic_status() == TrafficStatus::Closed) { continue; }
+            auto& label = result.labels_[result.position(edge.to_id())];
+            auto& best = label.distance;
+            const double weight = edge.weight(metric);
             // An overflowing detour must not invalidate other, finite shortest paths.
             if (weight > std::numeric_limits<double>::max() - distance) {
-                if (trace) { trace->events.push_back({"overflow", edge->to_id(), node_id, edge->id(), std::nullopt, finite(result.distances_.at(edge->to_id()))}); }
+                if (trace) { trace->events.push_back({"overflow", edge.to_id(), node_id, edge.id(), std::nullopt, finite(best)}); }
                 continue;
             }
             const double candidate = distance + weight;
-            auto& best = result.distances_.at(edge->to_id());
-            if (trace) { trace->events.push_back({"check", edge->to_id(), node_id, edge->id(), candidate, finite(best)}); }
+            if (trace) { trace->events.push_back({"check", edge.to_id(), node_id, edge.id(), candidate, finite(best)}); }
             // Strict improvement is essential: zero-weight cycles must not rewrite parents.
             if (candidate < best) {
                 const auto previous = trace ? finite(best) : std::nullopt;
                 best = candidate;
-                result.predecessors_.insert_or_assign(edge->to_id(), *edge);
-                queue.emplace(candidate, edge->to_id());
-                if (trace) { trace->events.push_back({"relax", edge->to_id(), node_id, edge->id(), candidate, previous}); }
+                label.predecessor = edge;
+                queue.push(candidate, edge.to_id());
+                if (trace) { trace->events.push_back({"relax", edge.to_id(), node_id, edge.id(), candidate, previous}); }
             } else if (trace) {
-                trace->events.push_back({"keep", edge->to_id(), node_id, edge->id(), candidate, finite(best)});
+                trace->events.push_back({"keep", edge.to_id(), node_id, edge.id(), candidate, finite(best)});
             }
         }
     }

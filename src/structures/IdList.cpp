@@ -31,6 +31,27 @@ const std::string& IdList::at(std::size_t index) const {
     return data_[index];
 }
 
+IdList::IdList(std::initializer_list<std::string> ids) : IdList() {
+    for (const auto& id : ids) { push_back(id); }
+}
+
+std::string& IdList::operator[](std::size_t index) {
+    if (index >= size_) { throw std::out_of_range("IdList index"); }
+    return data_[index];
+}
+
+bool IdList::operator==(const IdList& other) const noexcept {
+    if (size_ != other.size_) { return false; }
+    for (std::size_t i = 0; i < size_; ++i) {
+        if (data_[i] != other.data_[i]) { return false; }
+    }
+    return true;
+}
+
+void IdList::reverse() noexcept {
+    for (std::size_t i = 0; i < size_ / 2; ++i) { data_[i].swap(data_[size_ - 1 - i]); }
+}
+
 void IdList::grow() {
     const auto capacity = detail::next_capacity(capacity_, sizeof(std::string));
     auto* expanded = new std::string[capacity];

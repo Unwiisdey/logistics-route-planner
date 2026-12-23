@@ -116,9 +116,7 @@ std::vector<Totals> validate_plan(const Graph& graph, const RoutePlan& plan) {
 
 void Visualizer::export_network_csv(const Graph& graph, const std::filesystem::path& directory) {
     std::filesystem::create_directories(directory);
-    std::vector<NodeId> node_ids;
-    for (const auto& entry : graph.nodes()) { node_ids.push_back(entry.first); }
-    std::sort(node_ids.begin(), node_ids.end());
+    const auto node_ids = graph.sorted_node_ids();
 
     auto nodes = csv_file(directory / "nodes.csv");
     nodes << "id,type,x,y,demand,earliest,latest\n";
@@ -131,12 +129,9 @@ void Visualizer::export_network_csv(const Graph& graph, const std::filesystem::p
         nodes << ',';
         if (node->time_window()) { nodes << node->time_window()->latest; }
         nodes << '\n';
-        std::vector<const Edge*> outgoing;
-        for (const auto& edge : graph.outgoing_edges(id)) { outgoing.push_back(&edge); }
-        std::sort(outgoing.begin(), outgoing.end(), [](const Edge* a, const Edge* b) { return a->to_id() < b->to_id(); });
-        for (const auto* edge : outgoing) {
-            edges << csv_string(edge->id()) << ',' << csv_string(edge->from_id()) << ',' << csv_string(edge->to_id())
-                  << ',' << edge->distance() << ',' << edge->time() << ',' << edge->cost() << ',' << to_string(edge->traffic_status()) << '\n';
+        for (const auto& edge : graph.outgoing_edges(id)) {
+            edges << csv_string(edge.id()) << ',' << csv_string(edge.from_id()) << ',' << csv_string(edge.to_id())
+                  << ',' << edge.distance() << ',' << edge.time() << ',' << edge.cost() << ',' << to_string(edge.traffic_status()) << '\n';
         }
     }
     nodes.flush(); edges.flush();

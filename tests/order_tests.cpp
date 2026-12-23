@@ -200,7 +200,7 @@ void idle_restart() {
 }
 void legacy_upgrade() {
     auto g = graph();
-    PlanningRequest req; req.warehouse_id = "W"; req.departure_time = 480; req.delivery_node_ids = std::vector<NodeId>{"A"};
+    PlanningRequest req; req.warehouse_id = "W"; req.departure_time = 480; req.delivery_node_ids = structures::IdList{"A"};
     Simulation sim(g, Planner::plan(g, req), options()); sim.advance(1);
     check(sim.insert_order(DynamicOrder::urgent("u", "W", "B", 3, 481)).accepted, "legacy route can accept order");
     finish(sim); check(sim.snapshot().delivered_count == 2, "legacy task retained after switching");

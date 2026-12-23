@@ -16,6 +16,37 @@ Graph small_graph() {
     graph.add_node(Node("C", NodeType::TransferStation, 4, 0));
     return graph;
 }
+void indexed_adjacency() {
+    Graph graph;
+    for (const auto& id : {"W", "C", "B", "A", "D", "E"}) {
+        graph.add_node(Node(id, NodeType::TransferStation, 0, 0));
+    }
+    for (const auto& id : {"C", "A", "E", "D", "B"}) {
+        graph.add_edge(Edge(std::string("W") + id, "W", id, 1, 2, 3));
+    }
+    graph.add_edge(Edge("EC", "E", "C", 1, 2, 3));
+    graph.add_edge(Edge("ED", "E", "D", 1, 2, 3));
+    std::string order;
+    for (const auto& edge : graph.outgoing_edges("W")) { order += edge.to_id(); }
+    check(order == "ABCDE", "links sorted by destination");
+    Graph copy;
+    copy = graph;
+    check(copy.revision() == graph.revision(), "unmodified copy shares revision");
+    check(copy.remove_node(copy.find_edge("W", "C")->to_id()), "delete using incident edge reference");
+    check(copy.find_node("E") && copy.find_edge("E", "D") && !copy.find_edge("E", "C"), "moved vertex and incoming cleanup");
+    check(copy.remove_edge("W", "A") && copy.remove_edge("W", "E"), "remove head and tail");
+    copy.update_edge_traffic("W", "B", 7, TrafficStatus::Congested);
+    check(copy.revision() != graph.revision() && graph.edge_count() == 7 && copy.edge_count() == 3, "independent links");
+    check_near(graph.find_edge("W", "B")->time(), 2);
+    auto matrix = copy.adjacency_matrix();
+    auto snapshot = matrix;
+    matrix.weights[0][0].reset();
+    check(snapshot.weights[0][0].has_value(), "independent matrix storage");
+    Graph moved(std::move(copy));
+    copy.add_node(Node("Z", NodeType::Warehouse, 0, 0));
+    check(moved.node_count() == 5 && copy.node_count() == 1, "moved graph can be reused");
+}
+
 void nodes() {
     auto graph = small_graph();
     check(graph.node_count() == 3, "node count");
@@ -94,7 +125,7 @@ void adjacency_matrix() {
     graph.add_edge(Edge("AB", "A", "B", 1.5, 3, 2));
     graph.add_edge(Edge("AC", "A", "C", 0, 0, 0));
     const auto matrix = graph.adjacency_matrix();
-    check(matrix.node_ids == std::vector<NodeId>{"A", "B", "C"}, "matrix labels");
+    check(matrix.node_ids == structures::IdList{"A", "B", "C"}, "matrix labels");
     check_near(*matrix.weights[0][1], 1.5);
     check(matrix.weights[0][2].has_value() && !matrix.weights[2][0], "zero vs absent");
     check_near(*matrix.weights[0][2], 0);
@@ -104,7 +135,7 @@ void adjacency_matrix() {
     graph.print_adjacency_matrix(output);
     check(output.str() == "id\tA\tB\tC\nA\t0.00\t1.50\t0.00\nB\tINF\t0.00\tINF\nC\tINF\tINF\t0.00\n", "matrix text");
     graph.remove_node("B");
-    check(graph.adjacency_matrix().node_ids == std::vector<NodeId>{"A", "C"}, "matrix after removal");
+    check(graph.adjacency_matrix().node_ids == structures::IdList{"A", "C"}, "matrix after removal");
 }
 void traffic_data() {
     auto graph = small_graph();
@@ -135,7 +166,7 @@ void empty_and_copy() {
 }
 }  // namespace
 int main(int argc, char* argv[]) {
-    return run_tests(argc, argv, {{"nodes", nodes}, {"remove_incident_edges", remove_incident_edges},
+    return run_tests(argc, argv, {{"indexed_adjacency", indexed_adjacency}, {"nodes", nodes}, {"remove_incident_edges", remove_incident_edges},
         {"edges", edges}, {"invalid_values", invalid_values}, {"adjacency_list", adjacency_list},
         {"adjacency_matrix", adjacency_matrix}, {"traffic_data", traffic_data}, {"empty_and_copy", empty_and_copy}});
 }

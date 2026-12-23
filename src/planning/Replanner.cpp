@@ -43,7 +43,7 @@ ReplanResult Replanner::repair(const Graph& graph, const OrderPlanningContext& c
             const auto path = cache ? cache->query(graph, route.nodes.back(), old.nodes[end], WeightMetric::Time)
                                     : Dijkstra::shortest_path(graph, route.nodes.back(), old.nodes[end], WeightMetric::Time);
             if (!path.reachable) { throw std::runtime_error("affected leg has no traversable path"); }
-            roads = path.road_sequence;
+            roads.assign(path.road_sequence.begin(), path.road_sequence.end());
         }
         for (const auto& id : roads) {
             const auto* edge = graph.find_edge_by_id(id);

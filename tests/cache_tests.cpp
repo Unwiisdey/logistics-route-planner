@@ -16,25 +16,25 @@ Graph network() {
 void hits_and_metrics() {
     auto g = network(); ShortestPathCache cache;
     auto first = cache.query(g, "W", "A"); first.road_sequence.clear();
-    check(cache.query(g, "W", "A").road_sequence == std::vector<RoadId>{"WA"}, "returned copy independent");
+    check(cache.query(g, "W", "A").road_sequence == structures::IdList{"WA"}, "returned copy independent");
     check(cache.stats().hits == 1 && cache.stats().misses == 1, "hit avoids search");
     for (auto metric : {WeightMetric::Time, WeightMetric::Cost}) {
-        check(cache.query(g, "W", "A", metric).road_sequence == std::vector<RoadId>({"WB", "BA"}), "metric isolated");
+        check(cache.query(g, "W", "A", metric).road_sequence == structures::IdList({"WB", "BA"}), "metric isolated");
     }
     check(cache.stats().misses == 3, "three metric keys");
-    check(cache.query(g, "A", "W").road_sequence == std::vector<RoadId>{"AW"}, "direction isolated");
+    check(cache.query(g, "A", "W").road_sequence == structures::IdList{"AW"}, "direction isolated");
 }
 void traffic_invalidation() {
     auto g = network(); ShortestPathCache cache;
     cache.query(g, "W", "A", WeightMetric::Time);
     g.update_edge_traffic("W", "A", .5, TrafficStatus::Clear); // Decrease on a non-cached road creates a better route.
-    check(cache.query(g, "W", "A", WeightMetric::Time).road_sequence == std::vector<RoadId>{"WA"}, "decrease outside old route invalidates");
+    check(cache.query(g, "W", "A", WeightMetric::Time).road_sequence == structures::IdList{"WA"}, "decrease outside old route invalidates");
     g.update_edge_traffic("W", "A", 10, TrafficStatus::Congested);
     check_near(cache.query(g, "W", "A").total_travel_minutes, 10); // Distance result must also refresh travel totals.
     g.update_edge_traffic("W", "A", 10, TrafficStatus::Closed);
-    check(cache.query(g, "W", "A").road_sequence == std::vector<RoadId>({"WB", "BA"}), "closed edge excluded");
+    check(cache.query(g, "W", "A").road_sequence == structures::IdList({"WB", "BA"}), "closed edge excluded");
     g.update_edge_traffic("W", "A", 5, TrafficStatus::Clear);
-    check(cache.query(g, "W", "A").road_sequence == std::vector<RoadId>{"WA"}, "reopening invalidates");
+    check(cache.query(g, "W", "A").road_sequence == structures::IdList{"WA"}, "reopening invalidates");
     check(cache.stats().invalidations == 4, "each graph revision invalidated once");
 }
 void topology_and_unreachable() {
@@ -71,6 +71,39 @@ void lru_and_disabled() {
     check(disabled.size() == 0 && disabled.stats().hits == 0 && disabled.stats().misses == 2, "disabled means actual searches");
     cache.clear(); check(cache.size() == 0 && cache.stats().hits == 0, "explicit reset");
 }
+void key_boundaries() {
+    Graph g;
+    for (const auto& id : {"A", "BC", "AB", "C"}) { g.add_node(Node(id, NodeType::TransferStation, 0, 0)); }
+    g.add_edge(Edge("one", "A", "BC", 1, 2, 3));
+    g.add_edge(Edge("two", "AB", "C", 4, 5, 6));
+    ShortestPathCache cache(1);
+    for (int i = 0; i < 10; ++i) {
+        check_near(cache.query(g, "A", "BC").total_distance_km, 1);
+        check_near(cache.query(g, "AB", "C").total_distance_km, 4);
+        cache.query(g, "AB", "C");
+    }
+    check(cache.stats().evictions == 19 && cache.stats().hits == 10, "distinct keys with same concatenation");
+}
+
+void ring_growth() {
+    auto g = network();
+    ShortestPathCache cache(6);
+    for (const auto& from : {"W", "A"}) {
+        for (const auto& to : {"A", "B", "Z"}) { cache.query(g, from, to); }
+    }
+    cache.query(g, "W", "B"); // Move an interior slot to the newest end.
+    cache.query(g, "A", "Z"); // Then move another interior slot.
+    auto copy = cache;
+    copy.query(g, "Z", "W");
+    copy.query(g, "B", "A");
+    copy.query(g, "W", "B");
+    check(copy.stats().evictions == 2 && copy.stats().hits == 3, "recent entry survives two evictions");
+    copy.query(g, "W", "Z");
+    check(copy.stats().evictions == 3, "second-oldest was evicted");
+    cache.query(g, "W", "Z");
+    check(cache.stats().evictions == 0 && cache.stats().hits == 3, "cache copy is independent");
+}
+
 void invalid_and_noop() {
     auto g = network(); ShortestPathCache cache; cache.query(g, "W", "A");
     const auto version = g.revision();
@@ -85,7 +118,8 @@ void invalid_and_noop() {
 }
 }  // namespace
 int main(int argc, char* argv[]) {
-    return run_tests(argc, argv, {{"hits_and_metrics", hits_and_metrics}, {"traffic_invalidation", traffic_invalidation},
+    return run_tests(argc, argv, {{"key_boundaries", key_boundaries}, {"ring_growth", ring_growth},
+        {"hits_and_metrics", hits_and_metrics}, {"traffic_invalidation", traffic_invalidation},
         {"topology_and_unreachable", topology_and_unreachable}, {"graph_identity", graph_identity},
         {"lru_and_disabled", lru_and_disabled}, {"invalid_and_noop", invalid_and_noop}});
 }

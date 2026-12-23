@@ -10,6 +10,11 @@
 
 using namespace logistics;
 using json = nlohmann::json;
+json identifiers(const structures::IdList& ids) {
+    auto result = json::array();
+    for (const auto& id : ids) { result.push_back(id); }
+    return result;
+}
 template<class T> json nullable(const std::optional<T>& v) { return v ? json(*v) : json(nullptr); }
 json action_json(const OrderAction& action, const DeliveryRecord& record) {
     const bool pickup = action.kind == OrderActionKind::Pickup;
@@ -73,9 +78,7 @@ public:
     }
     json network() const {
         json nodes = json::array(), edges = json::array();
-        std::vector<NodeId> ids;
-        for (const auto& entry : initial_graph_.nodes()) { ids.push_back(entry.first); }
-        std::sort(ids.begin(), ids.end());
+        const auto ids = initial_graph_.sorted_node_ids();
         for (const auto& id : ids) {
             const auto& n = *initial_graph_.find_node(id);
             json window = n.time_window() ? json{{"earliest", n.time_window()->earliest}, {"latest", n.time_window()->latest}} : json(nullptr);
@@ -136,9 +139,7 @@ public:
     }
     json state() const {
         json nodes = json::array(), edges = json::array(), vehicles = json::array(), orders = json::array(), events = json::array();
-        std::vector<NodeId> sorted;
-        for (const auto& entry : fleet_->network().nodes()) { sorted.push_back(entry.first); }
-        std::sort(sorted.begin(), sorted.end());
+        const auto sorted = fleet_->network().sorted_node_ids();
         for (const auto& id : sorted) {
             const auto& n = *fleet_->network().find_node(id);
             nodes.push_back({{"id", id}, {"type", to_string(n.type())}, {"x", n.x()}, {"y", n.y()}});
@@ -251,9 +252,7 @@ public:
             const auto source = input.at("source").get<std::string>(), target = input.at("target").get<std::string>();
             const auto trace = Dijkstra::trace(graph, source, target, metric == "distance" ? WeightMetric::Distance : metric == "time" ? WeightMetric::Time : WeightMetric::Cost);
             json nodes = json::array(), edges = json::array(), events = json::array();
-            std::vector<NodeId> ids;
-            for (const auto& entry : graph.nodes()) { ids.push_back(entry.first); }
-            std::sort(ids.begin(), ids.end());
+            const auto ids = graph.sorted_node_ids();
             for (const auto& id : ids) {
                 const auto& node = *graph.find_node(id);
                 nodes.push_back({{"id", id}, {"type", to_string(node.type())}, {"x", node.x()}, {"y", node.y()}});
@@ -268,7 +267,7 @@ public:
             return {{"ok", true}, {"trace", {{"source", source}, {"target", target}, {"metric", metric},
                 {"source_kind", input.contains("network") ? "draft" : "live"}, {"snapshot_time", fleet_->clock().now()},
                 {"nodes", nodes}, {"edges", edges}, {"events", events}, {"result", {{"reachable", trace.result.reachable},
-                {"nodes", trace.result.node_sequence}, {"roads", trace.result.road_sequence}, {"distance", trace.result.total_distance_km},
+                {"nodes", identifiers(trace.result.node_sequence)}, {"roads", identifiers(trace.result.road_sequence)}, {"distance", trace.result.total_distance_km},
                 {"time", trace.result.total_travel_minutes}, {"cost", trace.result.total_cost_yuan}}}}}};
         }
         else if (cmd == "inspect") {
@@ -285,13 +284,14 @@ public:
                     edges.push_back({{"id", edge.id()}, {"to_id", edge.to_id()}, {"distance", edge.distance()},
                         {"time", edge.time()}, {"cost", edge.cost()}, {"traffic_status", to_string(edge.traffic_status())}});
                 }
-                std::sort(edges.begin(), edges.end(), [](const json& a, const json& b) { return a.at("to_id").get<std::string>() < b.at("to_id").get<std::string>(); });
-                for (const auto& cell : matrix.weights[i]) { cells.push_back(nullable(cell)); }
+                for (std::size_t j = 0; j < matrix.node_ids.size(); ++j) {
+                    cells.push_back(nullable(matrix.weights[i][j]));
+                }
                 rows.push_back({{"from_id", id}, {"edges", edges}}); weights.push_back(cells);
             }
             auto output = state();
             output["inspection"] = {{"source", draft ? "draft" : "live"}, {"metric", metric},
-                {"node_ids", matrix.node_ids}, {"adjacency", rows}, {"matrix", weights}};
+                {"node_ids", identifiers(matrix.node_ids)}, {"adjacency", rows}, {"matrix", weights}};
             return output;
         }
         else if (cmd == "network") {

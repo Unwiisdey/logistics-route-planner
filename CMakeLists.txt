@@ -12,6 +12,7 @@ add_library(logistics_core STATIC
     src/model/Vehicle.cpp
     src/model/TimeWindow.cpp
     src/model/Order.cpp
+    src/graph/EdgeList.cpp
     src/graph/Graph.cpp
     src/config/ConfigLoader.cpp
     src/config/OrderConfigLoader.cpp
@@ -48,7 +49,7 @@ endfunction()
 logistics_warnings(logistics_core)
 logistics_warnings(logistics_app)
 
-# Phase 1: validate the handwritten structures independently of the running fleet.
+# The standalone tests and the routing engine share the same implementations.
 add_library(logistics_structures STATIC
     src/structures/IdList.cpp
     src/structures/IdIndex.cpp
@@ -58,6 +59,7 @@ add_library(logistics_structures STATIC
 )
 target_include_directories(logistics_structures PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
 logistics_warnings(logistics_structures)
+target_link_libraries(logistics_core PUBLIC logistics_structures)
 
 option(LOGISTICS_BUILD_UI "Build the local web UI bridge" ON)
 if(LOGISTICS_BUILD_UI)

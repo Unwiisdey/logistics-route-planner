@@ -1,5 +1,4 @@
 #include "logistics/model/Node.h"
-#include <algorithm>
 #include <cmath>
 #include <stdexcept>
 #include <utility>
@@ -21,7 +20,11 @@ Node::Node(NodeId id, NodeType type, double x, double y, double demand,
         return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
                (ch >= '0' && ch <= '9') || ch == '_' || ch == '-';
     };
-    if (id_.empty() || !std::all_of(id_.begin(), id_.end(), valid_id_char)) {
+    bool valid = !id_.empty();
+    for (unsigned char ch : id_) {
+        if (!valid_id_char(ch)) { valid = false; break; }
+    }
+    if (!valid) {
         throw std::invalid_argument("node id must use letters, digits, '_' or '-'");
     }
     (void)to_string(type_);

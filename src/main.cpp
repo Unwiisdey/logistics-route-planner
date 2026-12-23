@@ -23,8 +23,8 @@ double parse_number(const std::string& text, const std::string& option) {
     return value;
 }
 
-std::vector<logistics::NodeId> parse_deliveries(const std::string& text) {
-    std::vector<logistics::NodeId> ids;
+logistics::structures::IdList parse_deliveries(const std::string& text) {
+    logistics::structures::IdList ids;
     if (text.empty()) { return ids; }
     std::size_t start = 0;
     while (true) {

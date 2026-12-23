@@ -4,15 +4,15 @@
 
 #include <optional>
 #include <string>
-#include <unordered_map>
-#include <vector>
+#include <memory>
+#include <limits>
 
 namespace logistics {
 
 struct PathResult {
     bool reachable{false};
-    std::vector<NodeId> node_sequence;
-    std::vector<RoadId> road_sequence;
+    structures::IdList node_sequence;
+    structures::IdList road_sequence;
     double total_distance_km{0.0};
     Minutes total_travel_minutes{0.0};
     double total_cost_yuan{0.0};
@@ -24,8 +24,26 @@ struct DijkstraEvent {
     RoadId road;
     std::optional<double> value, previous;
 };
+class SearchEvents {
+public:
+    SearchEvents() = default;
+    SearchEvents(const SearchEvents& other);
+    SearchEvents(SearchEvents&& other) noexcept;
+    SearchEvents& operator=(SearchEvents other) noexcept;
+    std::size_t size() const noexcept { return size_; }
+    const DijkstraEvent* begin() const noexcept { return data_.get(); }
+    const DijkstraEvent* end() const noexcept { return size_ ? begin() + size_ : begin(); }
+    const DijkstraEvent& operator[](std::size_t i) const { return data_[i]; }
+    const DijkstraEvent& back() const { return data_[size_ - 1]; }
+private:
+    friend class Dijkstra;
+    void push_back(DijkstraEvent event);
+    std::unique_ptr<DijkstraEvent[]> data_;
+    std::size_t size_{0}, capacity_{0};
+};
+
 struct DijkstraTrace {
-    std::vector<DijkstraEvent> events;
+    SearchEvents events;
     PathResult result;
 };
 
@@ -37,10 +55,15 @@ public:
 
 private:
     friend class Dijkstra;
-    explicit ShortestPaths(NodeId source);
+    struct Label {
+        double distance{std::numeric_limits<double>::infinity()};
+        std::optional<Edge> predecessor;
+    };
+    ShortestPaths(const Graph& graph, const NodeId& source);
+    std::size_t position(const NodeId& id) const;
     NodeId source_;
-    std::unordered_map<NodeId, double> distances_;
-    std::unordered_map<NodeId, Edge> predecessors_;
+    structures::IdIndex index_;
+    std::shared_ptr<Label[]> labels_;  // Only written while constructing the snapshot.
 };
 
 class Dijkstra {

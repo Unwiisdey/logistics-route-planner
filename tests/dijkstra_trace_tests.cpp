@@ -62,13 +62,13 @@ void metrics() {
         check_near(t.result.total_travel_minutes,p.total_travel_minutes);check_near(t.result.total_cost_yuan,p.total_cost_yuan);
         check(t.events.size()==normal.events.size(),"repeatable event count");
         for(std::size_t i=0;i<t.events.size();++i)check(t.events[i].kind==normal.events[i].kind&&t.events[i].node==normal.events[i].node&&t.events[i].value==normal.events[i].value,"repeatable events");
-        if(metric==WeightMetric::Time)check(t.result.road_sequence==std::vector<RoadId>{"SA"},"time chooses direct road");
-        else check(t.result.road_sequence==std::vector<RoadId>({"SB","BA"}),"distance/cost chooses detour");
+        if(metric==WeightMetric::Time)check(t.result.road_sequence==structures::IdList{"SA"},"time chooses direct road");
+        else check(t.result.road_sequence==structures::IdList({"SB","BA"}),"distance/cost chooses detour");
     }
 }
 void boundaries() {
     auto g=graph();const auto t=Dijkstra::trace(g,"S","S");
-    check(t.result.reachable&&t.result.node_sequence==std::vector<NodeId>{"S"},"same endpoint");
+    check(t.result.reachable&&t.result.node_sequence==structures::IdList{"S"},"same endpoint");
     check(t.events.size()==4,"initialize/pop/settle/finish only");
     check_near(t.result.total_distance_km,0);
     expect_throw<std::invalid_argument>([&]{Dijkstra::trace(g,"missing","A");});
@@ -86,6 +86,6 @@ void immutable() {
     const auto t=Dijkstra::trace(g,"S","A");
     check(g.revision()==revision,"trace does not change graph version");
     g.update_edge_traffic("S","A",100,TrafficStatus::Congested);g.remove_node("B");
-    check(t.result.road_sequence==std::vector<RoadId>({"SB","BA"}),"trace result independent of graph edits");
+    check(t.result.road_sequence==structures::IdList({"SB","BA"}),"trace result independent of graph edits");
 }
 int main(int argc,char*argv[]){return run_tests(argc,argv,{{"replay",replay},{"metrics",metrics},{"boundaries",boundaries},{"immutable",immutable}});}

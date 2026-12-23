@@ -161,7 +161,8 @@ InsertionResult Simulation::insert_order(const Order& order) {
     }
     if (!order_mode_ && revisions_.empty()) {
         OrderRoute baseline;
-        baseline.nodes = route_.node_sequence; baseline.roads = route_.road_sequence;
+        baseline.nodes.assign(route_.node_sequence.begin(), route_.node_sequence.end());
+        baseline.roads.assign(route_.road_sequence.begin(), route_.road_sequence.end());
         baseline.start_time = route_.departure_time;
         revisions_.push_back({0, std::move(baseline)});
     }
@@ -204,18 +205,21 @@ void Simulation::apply_order_route(OrderRoute route) {
         std::abs(clock_->now() - route.start_time) > 1e-8) {
         throw std::logic_error("route activation does not match vehicle anchor");
     }
-    route_.node_sequence = route.nodes; route_.road_sequence = route.roads;
+    route_.node_sequence.clear();
+    route_.road_sequence.clear();
+    for (const auto& id : route.nodes) { route_.node_sequence.push_back(id); }
+    for (const auto& id : route.roads) { route_.road_sequence.push_back(id); }
     forecast_ = route;
     route_.start_node_id = route.nodes.front();
     route_index_ = 0; finished_ = false; returned_at_.reset();
     order_actions_.clear();
     for (const auto& stop : route.stops) { order_actions_.emplace_back(stop.node_index, stop.action); }
     ++revision_;
-    timing_ = {};
+    timing_ = RouteTiming(route.nodes.size());
     double now = route.start_time;
     std::size_t stop = 0;
     for (std::size_t node = 0; node < route.nodes.size(); ++node) {
-        timing_.arrivals.push_back(now);
+        timing_.arrivals[node] = now;
         while (stop < route.stops.size() && route.stops[stop].node_index == node) {
             const auto& action = route.stops[stop++];
             timing_.total_wait_minutes = detail::checked_sum(timing_.total_wait_minutes, action.service_start - action.arrival);
@@ -224,7 +228,7 @@ void Simulation::apply_order_route(OrderRoute route) {
             }
             now = action.departure;
         }
-        timing_.departures.push_back(now);
+        timing_.departures[node] = now;
         if (node < route.roads.size()) { now = detail::checked_sum(now, graph_->find_edge_by_id(route.roads[node])->time()); }
     }
     revisions_.push_back({revision_, std::move(route)});

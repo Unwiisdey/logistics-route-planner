@@ -16,10 +16,10 @@
 
 | 数据结构 | 作用与代码位置 |
 | --- | --- |
-| 邻接表 | Graph 按起点查询出边，Dijkstra 只检查当前节点的可通行出边；`src/graph/Graph.cpp` |
-| 最小优先队列 | `priority_queue<pair<double,NodeId>,vector<...>,greater<...>>`，取出当前累计权重最小候选；`src/planning/Dijkstra.cpp` |
-| 哈希表 | ShortestPaths 的 distances_ 保存最短值，predecessors_ 保存前驱边；`include/logistics/planning/Dijkstra.h` |
-| 动态数组 | DijkstraTrace 的 events 顺序保存操作增量，PathResult 的节点／道路数组保存最终路线；同上 |
+| 邻接表 | Graph 通过 IdIndex 定位起点，沿 [EdgeList](../src/graph/EdgeList.cpp) 的有序单链表检查可通行的出边 |
+| 最小堆 | [MinHeap](../src/structures/MinHeap.cpp) 取出累计权重最小的候选，权重相同时按节点编号选择 |
+| 哈希表与数组 | [ShortestPaths](../include/logistics/planning/Dijkstra.h) 用 IdIndex 查下标，labels_ 每项保存当前最短值和前驱边 |
+| 动态数组 | [SearchEvents](../src/planning/Dijkstra.cpp) 记录搜索步骤，[IdList](../src/structures/IdList.cpp) 保存节点和道路序列 |
 
 右侧列表按实际出队顺序排序，方便阅读，**不是最小堆底层数组或树形结构**。同一节点可以同时存在新旧两个候选；旧候选被取出时，若值已过期，就跳过，不能重复扩展。费用是图中 cost 权重，本演示不另行估算耗油。
 

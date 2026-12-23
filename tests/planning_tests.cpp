@@ -62,13 +62,13 @@ void validate_route(const Graph& graph, const RoutePlan& plan) {
 void shortest_strategies() {
     auto graph = sample();
     const auto distance = Dijkstra::shortest_path(graph, "W", "A");
-    check(distance.node_sequence == std::vector<NodeId>{"W", "A"}, "distance path");
+    check(distance.node_sequence == structures::IdList{"W", "A"}, "distance path");
     check_near(distance.total_distance_km, 1); check_near(distance.total_cost_yuan, 9);
     const auto cost = Dijkstra::shortest_path(graph, "W", "A", WeightMetric::Cost);
-    check(cost.node_sequence == std::vector<NodeId>{"W", "T", "A"}, "cost path via transit");
+    check(cost.node_sequence == structures::IdList{"W", "T", "A"}, "cost path via transit");
     check_near(cost.total_distance_km, 4); check_near(cost.total_travel_minutes, 9); check_near(cost.total_cost_yuan, 2);
     const auto stale = Dijkstra::shortest_path(graph, "W", "B");
-    check(stale.node_sequence == std::vector<NodeId>{"W", "A", "B"}, "heap relaxation replaces longer direct route");
+    check(stale.node_sequence == structures::IdList{"W", "A", "B"}, "heap relaxation replaces longer direct route");
     check_near(stale.total_distance_km, 2);
     const auto snapshot = Dijkstra::single_source(graph, "W");
     graph.remove_node("A");
@@ -78,7 +78,7 @@ void shortest_edge_cases() {
     auto graph = sample();
     graph.add_node(Node("U", NodeType::DeliveryPoint, 3, 3));
     const auto same = Dijkstra::shortest_path(graph, "W", "W");
-    check(same.reachable && same.node_sequence == std::vector<NodeId>{"W"} && same.road_sequence.empty(), "same endpoint");
+    check(same.reachable && same.node_sequence == structures::IdList{"W"} && same.road_sequence.empty(), "same endpoint");
     const auto unreachable = Dijkstra::shortest_path(graph, "W", "U");
     check(!unreachable.reachable && unreachable.node_sequence.empty(), "unreachable result");
     expect_throw<std::invalid_argument>([&] { (void)Dijkstra::single_source(graph, "missing"); });
@@ -86,7 +86,7 @@ void shortest_edge_cases() {
     expect_throw<std::invalid_argument>([&] { (void)Dijkstra::single_source(graph, "W", static_cast<WeightMetric>(99)); });
     graph.update_edge_traffic("W", "A", 2, TrafficStatus::Closed);
     const auto detour = Dijkstra::shortest_path(graph, "W", "A");
-    check(detour.node_sequence == std::vector<NodeId>{"W", "T", "A"}, "closed road skipped");
+    check(detour.node_sequence == structures::IdList{"W", "T", "A"}, "closed road skipped");
     graph.update_edge_traffic("W", "T", 20, TrafficStatus::Congested);
     check_near(Dijkstra::shortest_path(graph, "W", "A").total_travel_minutes, 25);
 }
@@ -99,7 +99,7 @@ void zero_cycles_and_ties() {
     graph.add_edge(Edge("BA", "B", "A", 0, 0, 0));
     graph.add_edge(Edge("AW", "A", "W", 0, 0, 0));
     const auto paths = Dijkstra::single_source(graph, "W");
-    check(paths.path_to("B").node_sequence == std::vector<NodeId>{"W", "B"}, "zero cycle must not rewrite parents");
+    check(paths.path_to("B").node_sequence == structures::IdList{"W", "B"}, "zero cycle must not rewrite parents");
     check(paths.path_to("W").node_sequence.size() == 1, "source has no predecessor cycle");
     check_near(*paths.distance_to("A"), 0);
 }
@@ -168,11 +168,11 @@ void tours_and_totals() {
     const auto graph = sample();
     const auto distance = Planner::plan(graph, request());
     validate_route(graph, distance);
-    check(distance.node_sequence == std::vector<NodeId>{"W", "A", "B", "A", "W"}, "distance tour including return transit");
+    check(distance.node_sequence == structures::IdList{"W", "A", "B", "A", "W"}, "distance tour including return transit");
     check_near(distance.total_distance_km, 4); check_near(distance.total_travel_minutes, 8); check_near(distance.total_cost_yuan, 17);
     const auto cost = Planner::plan(graph, request(RouteStrategy::LowestCost));
     validate_route(graph, cost);
-    check(cost.node_sequence == std::vector<NodeId>{"W", "T", "A", "B", "W"}, "cost tour");
+    check(cost.node_sequence == structures::IdList{"W", "T", "A", "B", "W"}, "cost tour");
     check_near(cost.total_distance_km, 9); check_near(cost.total_travel_minutes, 18); check_near(cost.total_cost_yuan, 7);
     check_near(cost.stops[1].estimated_arrival, 489);
     check_near(cost.stops.back().estimated_arrival, 498);
@@ -180,11 +180,11 @@ void tours_and_totals() {
 void empty_subset_and_start() {
     const auto graph = sample();
     auto value = request();
-    value.delivery_node_ids = std::vector<NodeId>{};
+    value.delivery_node_ids = structures::IdList{};
     const auto empty = Planner::plan(graph, value);
     validate_route(graph, empty);
-    check(empty.node_sequence == std::vector<NodeId>{"W"} && empty.stops.size() == 2, "empty request stays home");
-    value.delivery_node_ids = std::vector<NodeId>{"B"};
+    check(empty.node_sequence == structures::IdList{"W"} && empty.stops.size() == 2, "empty request stays home");
+    value.delivery_node_ids = structures::IdList{"B"};
     const auto subset = Planner::plan(graph, value);
     validate_route(graph, subset);
     check(subset.stops.size() == 3 && subset.stops[1].node_id == "B", "unrequested transit point is not delivered");
@@ -211,9 +211,9 @@ void invalid_requests_and_failures() {
     auto value = request();
     value.warehouse_id = "A";
     expect_throw<std::invalid_argument>([&] { (void)Planner::plan(graph, value); });
-    value = request(); value.delivery_node_ids = std::vector<NodeId>{"A", "A"};
+    value = request(); value.delivery_node_ids = structures::IdList{"A", "A"};
     expect_throw<std::invalid_argument>([&] { (void)Planner::plan(graph, value); });
-    value.delivery_node_ids = std::vector<NodeId>{"T"};
+    value.delivery_node_ids = structures::IdList{"T"};
     expect_throw<std::invalid_argument>([&] { (void)Planner::plan(graph, value); });
     value = request(); value.departure_time = std::numeric_limits<double>::quiet_NaN();
     expect_throw<std::invalid_argument>([&] { (void)Planner::plan(graph, value); });

@@ -8,6 +8,7 @@ public:
     std::size_t size() const noexcept { return ids_.size(); }
     bool empty() const noexcept { return ids_.empty(); }
     const std::string& at(std::size_t index) const { return ids_.at(index); }
+    const IdList& ids() const noexcept { return ids_; }
     bool contains(const std::string& id) const;
     bool insert(const std::string& id);
     bool erase(const std::string& id);
