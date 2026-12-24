@@ -1,6 +1,6 @@
 # C++ API 说明（main）
 
-命名空间 `logistics`，公开头文件位于 `include/logistics/`，核心链接目标 `logistics_core`。接口以实际头文件为准；C++17，无 GUI 类型和 nlohmann/json 类型泄漏到模型。时间为 double 分钟，数量/距离/费用为非负有限 double。
+命名空间 `logistics`，公开头文件位于 `include/logistics/`，核心链接目标 `logistics_core`。接口以实际头文件为准；C++17，模型独立于 GUI 和 JSON 读写。时间为 double 分钟，数量/距离/费用为非负有限 double。
 
 ## 模型与网络
 
@@ -75,7 +75,7 @@ sim.export_csv("exports/api");
 | preview_order(order) | 只读试算，不改变任务、事件、载荷或路径；使用临时缓存 |
 | insert_order(order) | 要求已发布、ID 未用过；可拒绝；成功后在当前边/服务结束处切换 |
 | enable_traffic(options={}) | 从当前时间起按 interval 安排随机路况 |
-| apply_traffic(vector<TrafficUpdate>) | 当前时刻注入确定性事件，先整批校验，自动局部修复 |
+| apply_traffic(TrafficUpdates) | 当前时刻注入确定性事件，先整批校验，自动局部修复 |
 | clock / vehicle / network | 只读运行状态；外部不能直接改内部车辆或图 |
 | snapshot / history / events | 位置、状态、路线/路况版本、下一订单到达和返仓预测 |
 | deliveries / insertions / route_revisions / replanning_records | 实际结果及规划审计记录 |
@@ -100,7 +100,7 @@ sim.export_csv("exports/api");
 
 头文件 logistics/simulation/FleetSimulation.h。FleetVehicleSpec 包含 id、warehouse、capacity_kg；ID 仅允许 ASCII 字母、数字、下划线和连字符，保证导出子目录安全。API 可为两车指定不同仓库与容量；CLI 提供同仓库、同容量的两车入口。
 
-- FleetSimulation(Graph, vector<FleetVehicleSpec>, initial_orders, start=480, options={}, strategy=ShortestDistance)：按紧急程度、截止时间和 ID 逐单分配。归属 map<OrderId,string> 对已接受订单长期保留；初始无法分配的业务拒单写入 assignments，不默默丢单。非法车辆配置、重复初始订单 ID、尚未发布的初始单抛异常。
+- FleetSimulation(Graph, VehicleSpecs, initial_orders, start=480, options={}, strategy=ShortestDistance)：按紧急程度、截止时间和 ID 逐单分配。归属表 Ownership 对已接受订单长期保留；初始无法分配的业务拒单写入 assignments，不默默丢单。非法车辆配置、重复初始订单 ID、尚未发布的初始单抛异常。
 - insert_order(order)：先 preview_order 试算所有车辆，只对选中者正式 insert_order；返回 FleetAssignment，含 time/order_id/vehicle_id/accepted/reason/path。拒绝时无车归属，各车状态不变。紧急单先比较该单 service_start，再比较新增距离/成本，最后车辆 ID；普通单先新增距离/成本，再返仓时刻和 ID。
 - advance() / advance(minutes)：统一事件循环推进同一 SimClock。处理所有车辆阶段结束与单一路况计时；即使全车空闲也可推进，方便未来发布。非正数/非有限步长拒绝，不能为各车分别调用 advance。
 - enable_traffic / apply_traffic：统一采样或注入一批事件，候选图上预检两车修复后发布同一共享版本；仅受影响区间搜索。每车保留独立缓存、事件和路线版本。
@@ -169,7 +169,7 @@ run_id 每次成功重新开始递增，失败检查不递增，来源表随新�
 
 ## Dijkstra 过程记录
 
-`Dijkstra::trace(graph,source,target,metric=Distance)` 返回 `DijkstraTrace`，含 `vector<DijkstraEvent> events` 和 `PathResult result`。与普通点对点查询调用同一 search，仍按权重和节点 ID 确定队列顺序，出边按终点排序，目标确定后提前结束。只有 trace 调用保存事件，不复制每步堆或距离表。
+`Dijkstra::trace(graph,source,target,metric=Distance)` 返回 `DijkstraTrace`，含 `SearchEvents events` 和 `PathResult result`。与普通点对点查询调用同一 search，仍按权重和节点 ID 确定队列顺序，出边按终点排序，目标确定后提前结束。只有 trace 调用保存事件，不复制每步堆或距离表。
 
 事件字段为 kind、node、from、road、value、previous；后两项为 optional<double>。initialize 初始化起点；pop 取出实际最小候选；skip 跳过过期候选；settle 确定最短值；check 检查边；relax 严格改进并入堆；keep 保持原值；overflow 跳过超出数值范围的累计权重；finish / unreachable 结束。check/relax/keep 的 node 是边终点，from 是起点，value 为候选累计值，previous 为更新前最短值。空值为 null，不传 JSON Infinity。
 

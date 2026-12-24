@@ -6,6 +6,12 @@
 
 [用户手册](docs/user-manual.md) · [设计文档](docs/design.md) · [API](docs/api.md) · [测试报告](docs/test-report.md) · [演示与答辩](docs/demo/README.md) · [项目验收管理](docs/project-management.md) · [版本记录](CHANGELOG.md) · [GitHub Releases](https://github.com/Unwiisdey/logistics-route-planner/releases)
 
+## 手写数据结构分支
+
+本分支在保留双车界面和配置格式的基础上，分四步替换 C++ 中的容器、算法及 JSON 依赖。可从[基础结构](docs/handwritten-structures.md)、[图与最短路](docs/handwritten-routing.md)、[订单与仿真](docs/handwritten-dispatch.md)、[网页桥接与最终验收](docs/handwritten-bridge.md)查看代码位置和测试方法。
+
+C++ 核心及网页桥接层使用自行实现的容器、排序、查找和 JSON 读写。仍使用标准字符串、智能指针、可选值、初始化列表、文件流等基础设施。测试程序和 Python、浏览器代码保留各自的标准库。
+
 ## 运行效果
 
 ![当前简化配送路网](docs/maps/network.png)
@@ -60,7 +66,7 @@ python scripts/start_ui.py
 
 ## 快速开始
 
-需要 C++17 编译器、CMake 3.16+。JSON 依赖随仓库提供，C++ 构建不需要 Python 或下载第三方库。
+需要 C++17 编译器、CMake 3.16+。配置与网页接口复用手写 JSON 解析器。编译 C++ 程序无需 Python 或第三方 JSON 库。
 
 Windows / Visual Studio：
 
@@ -145,7 +151,7 @@ docs/                设计、手册、API、测试报告、需求与历史阶�
 docs/demo/           答辩脚本、问答、截图、GIF
 docs/reports/        原始测试结果与性能数据
 .github/             双平台 CI、issue / PR 模板
-third_party/         nlohmann/json 3.12.0 及 MIT 许可证
+third_party/         历史依赖及其许可证，当前构建未使用
 ```
 
 构建产物 build/、运行导出 exports/、临时工具 work/ 和原始课程 Word 不提交到 Git。模型与算法不依赖具体 GUI。第三方来源和版本见 [依赖说明](third_party/README.md)。项目自身尚未另行指定开源许可证；公开仓库不等于自动授予开源许可。

@@ -12,6 +12,15 @@ HERE = Path(__file__).resolve().parent
 PROJECT = Path(os.environ.get("LOGISTICS_PROJECT", HERE.parent)).resolve()
 PORT = 8765
 
+def unique_fields(pairs):
+    """Keep duplicate fields from being collapsed before the C++ parser sees them."""
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("Duplicate JSON field")
+        result[key] = value
+    return result
+
 def bridge_binary():
     configured = os.environ.get("LOGISTICS_UI_BRIDGE") or os.environ.get("LOGISTICS_DEMO_BRIDGE")
     if configured:
@@ -35,7 +44,7 @@ class Bridge:
         with self.lock:
             if self.process.poll() is not None:
                 raise RuntimeError("C++ UI process has stopped")
-            self.process.stdin.write(json.dumps(body, ensure_ascii=False) + "\n")
+            self.process.stdin.write(json.dumps(body, ensure_ascii=True, allow_nan=False) + "\n")
             self.process.stdin.flush()
             line = self.process.stdout.readline()
             if not line:
@@ -105,7 +114,7 @@ class Handler(SimpleHTTPRequestHandler):
             size = int(self.headers.get("Content-Length", "0"))
             if not 0 < size <= 524288:
                 raise ValueError("Invalid request length")
-            body = json.loads(self.rfile.read(size))
+            body = json.loads(self.rfile.read(size), object_pairs_hook=unique_fields)
             if not isinstance(body, dict) or body.get("cmd") not in {"state", "reset", "advance", "insert", "traffic", "configure", "network", "network_check", "network_apply", "inspect", "incident_start", "incident_end", "cancel_order", "client_state", "client_insert", "client_cancel", "dijkstra_trace"}:
                 raise ValueError("Unsupported command")
             if size > 8192 and body["cmd"] not in {"network_check", "network_apply", "inspect", "dijkstra_trace"}:

@@ -50,6 +50,15 @@ class UIHTTPTests(unittest.TestCase):
         with urlopen(request, timeout=10) as response:
             return json.load(response)
 
+    def test_duplicate_fields_do_not_change_clock(self):
+        before = self.post({"cmd": "state"})
+        request = Request(self.url + "/api/command", data=b'{"cmd":"advance","minutes":1,"minutes":3}',
+                          headers={"Content-Type": "application/json"})
+        with self.assertRaises(HTTPError) as caught:
+            urlopen(request, timeout=10)
+        self.assertEqual(caught.exception.code, 400)
+        self.assertEqual(self.post({"cmd": "state"}), before)
+
     def test_trace_large_draft_and_limits(self):
         before=self.post({'cmd':'state'})
         network={'schema_version':1,'nodes':[dict(id=f'NODE_{i:03}_DEMONSTRATION',type='transfer_station',x=i,y=i,demand=0,time_window=None) for i in range(80)],'edges':[]}

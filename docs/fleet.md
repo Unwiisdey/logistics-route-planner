@@ -16,10 +16,10 @@
 | --- | --- |
 | 一份 Graph（shared_ptr） | 两车实际引用同一邻接表与当前道路权重，不复制两套运行路网 |
 | 一份 SimClock（shared_ptr） | 一个时钟统一推进；两车不会各自使时间增加一次 |
-| vector<FleetVehicleSpec> | 车辆 ID、出发仓库、载重上限 |
-| vector<unique_ptr<Simulation>> | 各车独立的 Vehicle、任务队列、事件、载荷、缓存和路线版本 |
-| map<OrderId,string> ownership | 已接受订单到车辆的固定归属；完成后仍保留，防止重复接单 |
-| vector<FleetAssignment> | 每次初始分配/动态请求的时间、结果、原因和候选任务路径 |
+| VehicleSpecs | 车辆 ID、出发仓库、载重上限 |
+| Vehicles（固定长度数组） | 各车独立的 Vehicle、任务队列、事件、载荷、缓存和路线版本 |
+| Ownership（哈希索引和编号表） | 已接受订单到车辆的固定归属；完成后仍保留，防止重复接单 |
+| Assignments | 每次初始分配/动态请求的时间、结果、原因和候选任务路径 |
 
 FleetSimulation 持有共享对象和各车状态，只向外返回只读引用。普通单车 Simulation 构造仍创建自己的 Graph / SimClock。Simulation 禁止复制、允许移动，避免活动状态被误复制。
 

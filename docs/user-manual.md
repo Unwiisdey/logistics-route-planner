@@ -8,7 +8,7 @@ Windows 双击项目根目录 Start-UI.cmd，或运行 `python scripts/start_ui.
 
 ## 环境与编译
 
-C++17 编译器、CMake 3.16+。C++ 使用随仓库固定版本的 nlohmann/json 单头文件，无需联网下载；Python 3.10+ 只用于测试数据、自动演示及可选绘图。
+C++17 编译器、CMake 3.16+。C++ 使用手写 JSON 读写。启动网页、测试数据、自动演示和可选绘图需要 Python 3.10+。
 
 Windows（Visual Studio C++ 工具已安装；在项目根目录）：
 

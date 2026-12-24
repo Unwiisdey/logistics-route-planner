@@ -43,4 +43,4 @@ ctest --test-dir build-dispatch -C Release --output-on-failure
 - 与基线逐字节比较 24 组命令行输出。组合包括两份订单文件、距离与成本、单车与双车、种子 0／42／150。单车容量设为 100 kg，双车各 40 kg。另对照 48 份网页桥接响应，覆盖插单、降雨、撤单、重置和送达。
 - 23 项 Python 数据测试通过，端到端演示完成。Edge 的双车、中转站、客户下单、突发事件、地图编辑、Dijkstra 单步、数据结构透视 7 组交互检查通过。
 
-`src/` 和 `include/logistics/` 内的核心程序不再直接使用 STL 容器、现成排序和查找算法或第三方 JSON 库。C++ 调用者需要使用 OrderList、ActionList、VehicleSpecs、TrafficUpdates 等具体类型。按选定方案保留标准字符串、智能指针、可选值、初始化列表、数值转换和文件流等基础设施。网页桥接层仍使用标准容器与 nlohmann/json，测试程序也使用标准库作对照。本阶段没有将整个仓库改为完全禁用标准库和模板的版本。
+`src/` 和 `include/logistics/` 内的核心程序不再直接使用 STL 容器、现成排序和查找算法或第三方 JSON 库。C++ 调用者需要使用 OrderList、ActionList、VehicleSpecs、TrafficUpdates 等具体类型。按选定方案保留标准字符串、智能指针、可选值、初始化列表、数值转换和文件流等基础设施。第三阶段结束时，网页桥接层仍使用标准容器与 nlohmann/json。替换情况及保留的基础设施见[第四阶段验收](handwritten-bridge.md)。

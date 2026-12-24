@@ -16,6 +16,65 @@ class BridgeTests(unittest.TestCase):
         line=self.process.stdout.readline()
         if not line: raise RuntimeError(self.process.stderr.read())
         return json.loads(line)
+    def test_wire_escaping_and_recovery(self):
+        before = self.call(cmd="state")
+        for line in ['{"cmd":"reset","cmd":"advance"}', '{"cmd":"advance","minutes":1e999}',
+                     '{"cmd":"state","x":"\\ud800"}', '{"cmd":"state"} garbage']:
+            self.process.stdin.write(line + "\n")
+            self.process.stdin.flush()
+            self.assertFalse(json.loads(self.process.stdout.readline())["ok"])
+        self.assertEqual(self.call(cmd="state"), before)
+        ident = '订单🚚"\\\n\t\x00'
+        result = self.order(id=ident, quantity=1.23456789012345)
+        self.assertTrue(result["insertion"]["accepted"])
+        record = next(o for o in self.call(cmd="state")["orders"] if o["id"] == ident)
+        self.assertEqual(record["quantity"], 1.23456789012345)
+
+    def test_one_way_map_validation(self):
+        net = self.call(cmd="network")["network"]
+        before = self.call(cmd="state")
+        net["nodes"].append(dict(id="X", type="transfer_station", x=0, y=0))
+        outbound = dict(from_id="W01", to_id="X", distance=1, time=2, cost=1)
+        inbound = dict(outbound, from_id="X", to_id="W01")
+        for extra in [[outbound], [inbound], [outbound, dict(inbound, traffic_status="closed")]]:
+            draft = dict(net, edges=net["edges"] + extra)
+            self.assertFalse(self.call(cmd="network_apply", network=draft)["ok"])
+        net["edges"].extend([outbound, inbound])
+        self.assertEqual(self.call(cmd="network_check", network=net)["network"], net)
+        self.assertEqual(self.call(cmd="state"), before)
+
+    def test_customer_projection_isolated_from_dispatch(self):
+        self.order(id="DISPATCH-REJECT", quantity=2000)
+        args = dict(pickup_node_id="T02", destination="D18", quantity=5, deadline_after=60)
+        accepted = self.call(cmd="client_insert", order=args)["insertion"]
+        rejected = self.call(cmd="client_insert", order=dict(args, quantity=2000))["insertion"]
+        self.assertTrue(accepted["accepted"])
+        self.assertFalse(rejected["accepted"])
+        view = self.call(cmd="client_state")
+        self.assertEqual([o["id"] for o in view["orders"]], [accepted["id"], rejected["id"]])
+        self.assertEqual([v["id"] for v in view["vehicles"]], [accepted["vehicle_id"]])
+        self.assertNotIn("tasks", view["vehicles"][0])
+        self.assertEqual(view["orders"][0]["submitted_at"], view["time"])
+        self.call(cmd="client_cancel", id=accepted["id"])
+        self.assertEqual(self.call(cmd="client_state")["vehicles"], [])
+
+    def test_bounded_stable_events(self):
+        initial = self.call(cmd="state")
+        first = self.order(id="FIRST", quantity=2000)
+        second = self.order(id="SECOND", quantity=2000)
+        self.assertEqual(second["events"][:-1], first["events"])
+        self.assertEqual(second["events"][-1]["order_id"], "SECOND")
+        self.assertEqual(second["events"][0]["time"], initial["time"])
+        for _ in range(14):
+            state = self.call(cmd="advance", minutes=10)
+        times = [e["time"] for e in state["events"]]
+        self.assertEqual(len(times), 240)
+        self.assertEqual(times, sorted(times, reverse=True))
+        self.assertEqual(times[0], state["time"])
+        self.assertGreater(times[-1], initial["time"])
+        self.assertEqual(len({e["time"] for e in state["events"] if e["kind"] == "traffic"}),
+                         sum(e["kind"] == "traffic" for e in state["events"]))
+
     def test_dijkstra_trace_snapshot_and_validation(self):
         before=self.call(cmd='state')
         for metric in ['distance','time','cost']:

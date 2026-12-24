@@ -29,6 +29,20 @@ const JsonValue& JsonValue::at(const std::string& key) const {
     return *value;
 }
 
+std::size_t JsonValue::child_count() const noexcept {
+    std::size_t count = 0;
+    for (auto* item = first.get(); item; item = item->next.get()) { ++count; }
+    return count;
+}
+
+std::string JsonValue::string_or(const std::string& key, const std::string& fallback) const {
+    return contains(key) ? string_field(key, "request") : fallback;
+}
+
+double JsonValue::number_or(const std::string& key, double fallback) const {
+    return contains(key) ? number_field(key, "request") : fallback;
+}
+
 void JsonValue::check_keys(std::initializer_list<const char*> allowed, const std::string& context) const {
     if (kind != Kind::Object) { throw ConfigError(context + ": expected object"); }
     for (auto* item = first.get(); item; item = item->next.get()) {
@@ -198,6 +212,7 @@ private:
         if (c == '-' || (c >= '0' && c <= '9')) { number(result); return; }
         if (c == 'n' || c == 't' || c == 'f') {
             const char* word = c == 'n' ? "null" : c == 't' ? "true" : "false";
+            result.text = word;
             while (*word) { expect(*word++); }
             result.kind = c == 'n' ? Kind::Null : Kind::Boolean;
             return;

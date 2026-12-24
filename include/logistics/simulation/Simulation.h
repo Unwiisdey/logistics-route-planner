@@ -47,6 +47,7 @@ public:
     const SimClock& clock() const noexcept { return *clock_; }
     const Vehicle& vehicle() const noexcept { return vehicle_; }
     const RouteTiming& expected_timing() const noexcept { return timing_; }
+    const DeliveryRecord& delivery(const OrderId& id) const { return deliveries_[order_index(id)]; }
     const Deliveries& deliveries() const noexcept { return deliveries_; }
     const EventLog& events() const noexcept { return events_; }
     const SnapshotLog& history() const noexcept { return history_; }
